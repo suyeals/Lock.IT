@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lock.IT - User Guide</title>
+<style>
+:root{--ink:#202936;--muted:#596575;--line:#dce4eb;--blue:#145d8f}
+*{box-sizing:border-box}html{scroll-behavior:smooth}
+body{background:#f3f6f9;color:var(--ink);font-family:Segoe UI,Arial,sans-serif;font-size:14px;line-height:1.65;margin:0}
+main{max-width:920px;margin:32px auto;background:#fff;border-radius:10px;padding:40px 54px 58px;box-shadow:0 6px 20px rgba(0,0,0,.06)}
+h1{font-size:2.2rem;margin:.2em 0 .1em}h2{font-size:1.45rem;border-bottom:1px solid var(--line);padding-bottom:5px;margin-top:2em;page-break-after:avoid}h3{margin-top:1.5em}
+a{color:var(--blue)}p,li{overflow-wrap:break-word}ul,ol{padding-left:24px}
+nav#TOC{background:#eef4f8;border:1px solid #dce8f0;border-radius:8px;padding:14px 22px;margin:26px 0}
+nav#TOC > ul{columns:2;margin:5px 0 0;padding-left:18px} nav#TOC ul ul{columns:1}
+nav#TOC li{margin:2px 0;break-inside:avoid}
+blockquote{background:#fff4df;border-left:4px solid #ca963c;margin:20px 0;padding:9px 16px}
+blockquote p{margin:3px 0}code{font-family:Consolas,"Courier New",monospace;background:#eef1f4;padding:1px 4px;border-radius:3px}
+pre{background:#f1f4f6;border:1px solid #d9e0e6;padding:10px 14px;border-radius:6px;overflow-wrap:anywhere;white-space:pre-wrap}
+pre code{padding:0;background:none;white-space:pre-wrap}
+table{border-collapse:collapse;width:100%;margin:15px 0 22px;font-size:.94em}
+th,td{border:1px solid var(--line);padding:8px 10px;text-align:left;vertical-align:top}th{background:#edf3f7}hr{border:0;border-top:1px solid var(--line);margin:26px 0}
+@media(max-width:700px){main{margin:0;border-radius:0;padding:26px 20px}nav#TOC ul{columns:1}}
+@page{size:A4;margin:17mm 17mm 18mm;@bottom-right{content:"Lock.IT v2.2  •  " counter(page);font-size:8px;color:#687282}}
+@media print{body{width:100%;max-width:none;padding:0;background:white;font-size:10pt;line-height:1.48}main{max-width:none;margin:0;padding:0;box-shadow:none;border-radius:0}nav#TOC{padding:10px 18px}nav#TOC > ul{columns:2}nav#TOC ul ul{columns:1}nav#TOC a{color:#202936;text-decoration:none}pre{font-size:8.5pt}table{font-size:9pt}thead{display:table-header-group}tr{break-inside:avoid}h1{font-size:24pt}h2{font-size:15pt;margin-top:20pt}h3{font-size:12pt}}
+</style></head><body><main>
+<h1>Lock.IT User Guide</h1>
+<p>Version 2.2. <a href="https://github.com/suyeals/Lock.IT">Repository</a> · <a href="https://github.com/suyeals/Lock.IT/releases">Releases</a> · <a href="https://github.com/suyeals/Lock.IT/issues">Issues</a>. Based on <a href="https://github.com/gexos/window-guard">Window Guard</a> by Giorgos Xanthopoulos (gexos).</p>
+<nav id="TOC"><ul><li><a href="#s1">Start</a></li><li><a href="#s2">Set your PINs</a></li><li><a href="#s3">Protect an app</a></li><li><a href="#s4">Lock and unlock</a></li><li><a href="#s5">Trusted Bluetooth devices</a></li><li><a href="#s6">Tray and startup</a></li><li><a href="#s7">Troubleshooting</a></li><li><a href="#s8">Security limits</a></li></ul></nav>
+<h2 id="s1">1. Start</h2>
+<p>Run <code>Lock.IT.exe</code>. It needs Windows 10 or 11 and nothing else. If you used Window Guard, exit it first: your PIN, apps, devices and settings carry over.</p>
+<h2 id="s2">2. Set your PINs</h2>
+<p>On first run, Lock.IT asks for two different PINs of 4 to 12 digits:</p><table><tr><th>PIN</th><th>What it opens</th></tr><tr><td>App lock PIN</td><td>Your protected apps</td></tr><tr><td>Lock.IT PIN</td><td>The Lock.IT window. Also needed to exit from the tray.</td></tr></table><p>Change either one in <strong>Settings</strong>. Nothing is locked until the app lock PIN exists. Only salted hashes are stored, so a forgotten PIN can't be recovered.</p>
+<h2 id="s3">3. Protect an app</h2>
+<ol><li>Open the app.</li><li>In <strong>Protected apps</strong>, choose <strong>Add running app</strong>.</li><li>Find its window and choose <strong>Add</strong>.</li></ol><p>For portable apps, add the program that owns the window, such as <code>firefox.exe</code>, not its launcher. <strong>Browse</strong> lets you pick a program file directly. Windows Explorer can't be protected, because it also runs the desktop and taskbar.</p>
+<h2 id="s4">4. Lock and unlock</h2>
+<p>A locked app's windows are hidden and a PIN window appears. The app lock PIN opens that one app until it closes completely. Three wrong PINs mean a 15-second wait.</p><p><strong>Lock</strong> locks one app. <strong>Lock all now</strong>, the tray menu and <strong>Ctrl+Shift+L</strong> lock every app. Anything locked this way needs the PIN, even with a trusted device nearby and even after a restart.</p>
+<h2 id="s5">5. Trusted Bluetooth devices</h2>
+<p>Pair the device in Windows, open <strong>Trusted devices</strong>, choose <strong>Trust</strong> and enter your PIN. You can trust several, but any one of them keeps the apps open. If they should lock when one particular device goes away, trust only that one.</p><table><tr><th>What happens</th><th>Result</th></tr><tr><td>Any trusted device is nearby</td><td>Apps open without the PIN</td></tr><tr><td>The last one is gone for the chosen time</td><td>All protected apps lock at once, including ones opened with the PIN</td></tr><tr><td>A trusted device returns</td><td>Those apps reappear</td></tr><tr><td>You use Lock or Lock all</td><td>Those apps need the PIN, whatever is nearby</td></tr></table><p>Windows shows most phones as "Paired", not "Connected", because phones drop their Bluetooth connection when nothing uses it. That is fine. Lock.IT asks the phone directly every few seconds, so it counts as nearby as long as its Bluetooth is on and it is in range. In <strong>Settings</strong>, choose how long it must be gone before apps lock: 15 or 30 seconds, or 1, 2 or 5 minutes. The default is 30 seconds. It can take a few seconds longer, because Lock.IT makes sure the phone is really gone and Windows may notice a lost connection late. <strong>Trusted devices</strong> shows the countdown and which device keeps apps open, and <strong>Diagnostics</strong> has a history. Use <strong>Lock all</strong> to lock at once.</p><p>Bluetooth reaches about 10 metres, often through walls.</p><blockquote><p>Don't trust a mouse or keyboard that stays at the desk. It would keep your apps open after you leave.</p></blockquote>
+<h2 id="s6">6. Tray and startup</h2>
+<p>The close button hides the window to the tray. <strong>Exit</strong>, in the tray menu or Settings, shows all hidden windows and stops protection. <strong>Start with Windows</strong> uses a sign-in task, which runs before ordinary startup apps. If you move the program file, start it once from its new place.</p>
+<h2 id="s7">7. Troubleshooting</h2>
+<p><strong>A trusted phone shows "Not nearby" beside the PC.</strong> Check that Bluetooth is on at both ends. If it still does, remove the phone in Windows Bluetooth settings and on the phone, pair again and trust it again.</p><p><strong>An app shows "Can't be hidden".</strong> It runs as administrator. Run Lock.IT as administrator too.</p><p><strong>A window flashes before it is hidden.</strong> Lock.IT checks at intervals. Choose a shorter one in Settings.</p><p><strong>The shortcut doesn't work.</strong> Check that it is on in Settings. Another program may already use it.</p><p><strong>Lock.IT was ended while apps were hidden.</strong> Start it again; it finds those windows. After an internal error it restarts by itself and notes the cause in <code>%APPDATA%\Lock.IT\crash.log</code>.</p><p><strong>You forgot a PIN.</strong> End Lock.IT in Task Manager and delete <code>%APPDATA%\Lock.IT\config.json</code>. This clears both PINs, your apps, devices and settings. Windows that were hidden come back at the next start. If the Window Guard folder next to it still exists, its old settings are imported again.</p><p><strong>Anything else.</strong> <strong>Diagnostics</strong> lists every window and its program. It contains window titles and paths, so check it before sharing.</p>
+<h2 id="s8">8. Security limits</h2>
+<p>Lock.IT hides windows for privacy. Someone who can end the program or edit the configuration can get past it. To secure the whole PC, press <strong>Windows+L</strong>.</p>
+</main></body></html>
