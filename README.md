@@ -1,24 +1,16 @@
 <p align="center"><img src="assets/lockit_icon.png" alt="Lock.IT icon" width="128"></p>
 
-<h1 align="center">Lock.IT</h1>
+# Lock.IT
 
-<p align="center">Lock your Windows apps with a PIN. Keep your phone nearby and they open by themselves; walk away and they lock.</p>
+[![Rust 2024](https://img.shields.io/badge/Rust-2024-B7410E?logo=rust&logoColor=white)](https://www.rust-lang.org/)
+![Platform](https://img.shields.io/badge/Platform-Windows%2010%20%2F%2011-0078D6)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green)](LICENSE)
+[![Latest release](https://img.shields.io/github/v/release/suyeals/Lock.IT)](https://github.com/suyeals/Lock.IT/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/suyeals/Lock.IT/total)](https://github.com/suyeals/Lock.IT/releases)
 
-<p align="center">
-  <a href="https://github.com/suyeals/Lock.IT/releases/latest"><img src="https://img.shields.io/github/v/release/suyeals/Lock.IT" alt="Latest release"></a>
-  <a href="https://github.com/suyeals/Lock.IT/releases"><img src="https://img.shields.io/github/downloads/suyeals/Lock.IT/total" alt="Downloads"></a>
-  <a href="https://github.com/suyeals/Lock.IT/actions/workflows/ci.yml"><img src="https://github.com/suyeals/Lock.IT/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-  <img src="https://img.shields.io/badge/Platform-Windows%2010%20%2F%2011-0078D6" alt="Platform: Windows 10 and 11">
-  <img src="https://img.shields.io/badge/Rust-2024-B7410E?logo=rust&logoColor=white" alt="Rust 2024 edition">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-green" alt="License: MIT"></a>
-</p>
+Lock.IT is a small Windows tool for locking the apps you choose with a PIN. It hides an app's windows while it is locked and shows them again when you enter the PIN, or when your phone is nearby. Walk away with the phone and the apps lock by themselves.
 
-<p align="center">
-  <a href="https://github.com/suyeals/Lock.IT/releases/latest"><b>Download</b></a> ·
-  <a href="LockIT_Help.html">User guide</a> ·
-  <a href="CHANGELOG.md">Changelog</a> ·
-  <a href="https://github.com/suyeals/Lock.IT/issues">Report a problem</a>
-</p>
+**[Download Lock.IT.exe](https://github.com/suyeals/Lock.IT/releases/latest/download/Lock.IT.exe)** · [All releases](https://github.com/suyeals/Lock.IT/releases) · [Changelog](CHANGELOG.md) · [Report a problem](https://github.com/suyeals/Lock.IT/issues)
 
 <p align="center">
   <picture>
@@ -114,6 +106,10 @@ To see how Windows reports your real paired devices, run `cargo run --example bt
 ## Contributing
 
 Bugs and ideas are welcome in [Issues](https://github.com/suyeals/Lock.IT/issues). See the [contributing notes](CONTRIBUTING.md) and [security notes](SECURITY.md).
+
+## Support this project
+
+Lock.IT is free and open source. If you find it useful, you can help by [giving it a star](https://github.com/suyeals/Lock.IT/stargazers), sharing it, or [reporting a bug](https://github.com/suyeals/Lock.IT/issues).
 
 ## Credits and license
 
