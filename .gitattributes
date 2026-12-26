@@ -1,3 +1,5 @@
 * text=auto
 *.ico binary
 *.png binary
+# Keeps the language bar about the program, not its guide.
+*.html linguist-documentation

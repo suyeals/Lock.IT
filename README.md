@@ -1,28 +1,61 @@
-<p align="center"><img src="assets/lockit_icon.png" width="128" alt="Lock.IT icon"></p>
+<p align="center"><img src="assets/lockit_icon.png" alt="Lock.IT icon" width="128"></p>
 
-# Lock.IT
+<h1 align="center">Lock.IT</h1>
 
-[![CI](https://github.com/suyeals/Lock.IT/actions/workflows/ci.yml/badge.svg)](https://github.com/suyeals/Lock.IT/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+<p align="center">Lock your Windows apps with a PIN. Keep your phone nearby and they open by themselves; walk away and they lock.</p>
 
-Lock.IT puts a PIN on the Windows apps you choose. Keep your phone nearby and they open without it; walk away and they lock.
+<p align="center">
+  <a href="https://github.com/suyeals/Lock.IT/releases/latest"><img src="https://img.shields.io/github/v/release/suyeals/Lock.IT" alt="Latest release"></a>
+  <a href="https://github.com/suyeals/Lock.IT/releases"><img src="https://img.shields.io/github/downloads/suyeals/Lock.IT/total" alt="Downloads"></a>
+  <a href="https://github.com/suyeals/Lock.IT/actions/workflows/ci.yml"><img src="https://github.com/suyeals/Lock.IT/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <img src="https://img.shields.io/badge/Platform-Windows%2010%20%2F%2011-0078D6" alt="Platform: Windows 10 and 11">
+  <img src="https://img.shields.io/badge/Rust-2024-B7410E?logo=rust&logoColor=white" alt="Rust 2024 edition">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-green" alt="License: MIT"></a>
+</p>
 
-## Features
+<p align="center">
+  <a href="https://github.com/suyeals/Lock.IT/releases/latest"><b>Download</b></a> ·
+  <a href="LockIT_Help.html">User guide</a> ·
+  <a href="CHANGELOG.md">Changelog</a> ·
+  <a href="https://github.com/suyeals/Lock.IT/issues">Report a problem</a>
+</p>
 
-- Lock any desktop or Store app behind a PIN
-- Unlock automatically while a trusted Bluetooth device is nearby
-- Hide what notifications say while their app is locked: "You got a notification from WhatsApp"
-- Lock everything at once with Ctrl+Shift+L
-- Use a second PIN to protect Lock.IT itself
-- One small program file, with no installer, account or network access
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="assets/screenshots/apps-light.png">
+    <img src="assets/screenshots/apps.png" alt="The Protected apps page, with three apps open because a trusted phone is nearby" width="820">
+  </picture>
+</p>
 
-Lock.IT is a privacy tool, not a security boundary. Someone who can end the program or edit its files can get past it. To secure the whole PC, press Windows+L.
+## What it does
 
-## Install
+- **Locks any desktop or Store app** behind a PIN. Each app unlocks separately and locks again when it closes.
+- **Opens apps while your phone is nearby.** Any paired Bluetooth device can be trusted, even a phone that Windows shows as not connected.
+- **Locks when you leave**, after 15 or 30 seconds, or 1, 2 or 5 minutes, with a live countdown.
+- **Hides notification content** of locked apps: "You got a notification from WhatsApp".
+- **Locks everything at once** with one button or **Ctrl+Shift+L**.
+- **Protects itself** with a second PIN, and restarts after an unexpected error without opening your apps.
+- **One small file.** No installer, account or network access.
 
-Download `Lock.IT.exe` from [Releases](https://github.com/suyeals/Lock.IT/releases) and run it. It needs 64-bit Windows 10 or 11. The file isn't code-signed, so SmartScreen may ask you to confirm the first time.
+> [!IMPORTANT]
+> Lock.IT is a privacy tool, not a replacement for your Windows login. Someone who can end the program or edit its files can get past it. To secure the whole PC, press **Windows+L**.
 
-The [user guide](LockIT_Help.html) is also in the app, under **Help and about**.
+## Getting started
+
+1. Download `Lock.IT.exe` from [Releases](https://github.com/suyeals/Lock.IT/releases/latest) and run it. It isn't code-signed, so SmartScreen may ask you to confirm the first time.
+2. Set two different PINs: one opens your apps, the other opens Lock.IT itself.
+3. Open the app you want to protect, choose **Add running app**, and pick it from the list.
+4. To use your phone, pair it in Windows, open **Trusted devices** and choose **Trust**.
+
+For portable apps, add the program that owns the window, such as `firefox.exe`, not its launcher.
+
+## Screenshots
+
+| Trusted devices | Settings |
+| --- | --- |
+| ![Trusted devices page, showing a phone nearby and a watch that is not](assets/screenshots/devices.png) | ![Settings page](assets/screenshots/settings.png) |
+
+<p align="center"><img src="assets/screenshots/prompt.png" alt="PIN window for a locked app" width="380"></p>
 
 ## When apps lock
 
@@ -30,10 +63,18 @@ The [user guide](LockIT_Help.html) is also in the app, under **Help and about**.
 | --- | --- |
 | No trusted device nearby | Need the app lock PIN. Each unlock lasts until that app closes. |
 | Any trusted device nearby | Open without the PIN. |
-| Last trusted device gone for the chosen time (15 seconds to 5 minutes, 30 seconds by default) | All lock, and reopen when a device returns. |
-| Lock, Lock all or Ctrl+Shift+L | Need the PIN, whatever is nearby, even after a restart. |
+| Last trusted device gone for the chosen time | All lock, and reopen when a device returns. |
+| **Lock**, **Lock all** or **Ctrl+Shift+L** | Need the PIN, whatever is nearby, even after a restart. |
 
-A device is nearby when Windows is connected to it or when it answers a direct check. Phones drop idle connections to save power but still answer.
+A device is nearby when Windows is connected to it or when it answers a direct check. Phones drop idle connections to save power but still answer. Any one trusted device keeps apps open, so don't trust a keyboard or mouse that stays at the desk.
+
+## Where settings are stored
+
+```text
+%APPDATA%\Lock.IT\config.json
+```
+
+The file holds your app list, trusted devices and salted PIN hashes, never the PINs. Keep it and any diagnostics report private: they can contain names, window titles and file paths.
 
 ## Build from source
 
@@ -70,6 +111,12 @@ To see how Windows reports your real paired devices, run `cargo run --example bt
 | `src/win.rs` | Processes, windows, Start menu and startup entry |
 | `src/config.rs` | Settings file and PIN hashes |
 
+## Contributing
+
+Bugs and ideas are welcome in [Issues](https://github.com/suyeals/Lock.IT/issues). See the [contributing notes](CONTRIBUTING.md) and [security notes](SECURITY.md).
+
 ## Credits and license
 
-Lock.IT is based on [Window Guard](https://github.com/gexos/window-guard) by Giorgos Xanthopoulos (gexos), and imports its settings on first run. Released under the [MIT License](LICENSE).
+Lock.IT is based on [Window Guard](https://github.com/gexos/window-guard) by **Giorgos Xanthopoulos (gexos)**, and imports its settings on first run.
+
+Released under the [MIT License](LICENSE).

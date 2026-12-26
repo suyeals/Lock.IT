@@ -3,6 +3,7 @@ fn main() {
     res.set_icon("assets/lockit.ico")
         .set("ProductName", "Lock.IT")
         .set("FileDescription", "Lock.IT")
+        .set("LegalCopyright", "MIT License. Based on Window Guard by gexos.")
         .set("OriginalFilename", "Lock.IT.exe")
         .set_manifest(
             r#"<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">

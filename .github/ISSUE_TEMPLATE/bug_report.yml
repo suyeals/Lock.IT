@@ -1,0 +1,66 @@
+name: Bug report
+description: Report a reproducible problem with Lock.IT
+title: "[Bug]: "
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Before you post diagnostics, remove private window titles, usernames, file paths and device names.
+  - type: input
+    id: version
+    attributes:
+      label: Lock.IT version
+      description: Shown in Help and about.
+      placeholder: "2.3.0"
+    validations:
+      required: true
+  - type: input
+    id: windows
+    attributes:
+      label: Windows version
+      placeholder: "Windows 11 25H2"
+    validations:
+      required: true
+  - type: input
+    id: app
+    attributes:
+      label: App being protected
+      placeholder: "firefox.exe"
+  - type: input
+    id: device
+    attributes:
+      label: Trusted device
+      description: If the problem is about Bluetooth, what kind of device and model?
+      placeholder: "Android phone"
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics
+      description: Optional. The History part helps most with Bluetooth problems.
+      render: text
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Privacy check
+      options:
+        - label: I removed PINs, passwords and other private information.
+          required: true
