@@ -5,8 +5,8 @@
 [![Rust 2024](https://img.shields.io/badge/Rust-2024-B7410E?logo=rust&logoColor=white)](https://www.rust-lang.org/)
 ![Platform](https://img.shields.io/badge/Platform-Windows%2010%20%2F%2011-0078D6)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green)](LICENSE)
-[![Latest release](https://img.shields.io/github/v/release/suyeals/Lock.IT)](https://github.com/suyeals/Lock.IT/releases/latest)
-[![Downloads](https://img.shields.io/github/downloads/suyeals/Lock.IT/total)](https://github.com/suyeals/Lock.IT/releases)
+[![Latest release](https://img.shields.io/github/v/release/suyeals/Lock.IT?color=E0703A)](https://github.com/suyeals/Lock.IT/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/suyeals/Lock.IT/total?color=brightgreen)](https://github.com/suyeals/Lock.IT/releases)
 
 Lock.IT is a small Windows tool for locking the apps you choose with a PIN. It hides an app's windows while it is locked and shows them again when you enter the PIN, or when your phone is nearby. Walk away with the phone and the apps lock by themselves.
 
