@@ -1,16 +1,16 @@
 """End-to-end check of a debug build against real windows.
 
-    cargo build --bin LockIT && cargo build --example dummy_app && python tests/e2e.py <target dir> [section ...]
+    cargo build --bin LockIT && cargo build --examples && python tests/e2e.py <target dir> [section ...]
 
 Sections run at the same time, each with its own copy of Lock.IT, configuration
 folder and simulated Bluetooth devices, and apart from a copy that is in use.
 Small test windows and PIN prompts appear while it runs (under a minute).
 """
-import base64, ctypes, hashlib, json, os, shutil, subprocess, sys, tempfile, time
+import base64, ctypes, hashlib, json, os, shutil, subprocess, sys, tempfile, time, winreg
 from ctypes import wintypes as wt
 from pathlib import Path
 
-SECTIONS = ["pin", "keyboard", "devices", "idle", "short", "apppin", "recovery"]
+SECTIONS = ["pin", "keyboard", "devices", "idle", "short", "apppin", "recovery", "windows", "notify"]
 if len(sys.argv) != 3:
     names = sys.argv[2:] or SECTIONS
     runs = [subprocess.Popen([sys.executable, __file__, sys.argv[1] if len(sys.argv) > 1 else "target", n], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) for n in names]
@@ -126,6 +126,18 @@ def stays(what, cond, seconds=1.5):
         time.sleep(0.03)
     passed += 1
     print(f"ok    {what}", flush=True)
+
+def clean_registry():
+    # What Lock.IT registers for this instance, and what Windows notes about the test apps' tray icons.
+    try: winreg.DeleteKey(winreg.HKEY_CURRENT_USER, rf"Software\Classes\AppUserModelId\LockIT.Desktop.2{INSTANCE}")
+    except OSError: pass
+    try: icons = winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Control Panel\NotifyIconSettings", 0, winreg.KEY_ALL_ACCESS)
+    except OSError: return
+    for name in [winreg.EnumKey(icons, i) for i in range(winreg.QueryInfoKey(icons)[0])]:
+        try:
+            with winreg.OpenKey(icons, name) as k: path = winreg.QueryValueEx(k, "ExecutablePath")[0]
+            if Path(path).name in [f"{a}.exe" for a in APPS]: winreg.DeleteKey(icons, name)
+        except OSError: pass
 
 def press_lock_all():
     # Only send the keys if Lock.IT holds the shortcut, so nothing else gets them.
@@ -246,6 +258,29 @@ try:
         took = time.time() - gone
         check(f"after {took:.1f} s", lambda: 13.5 <= took <= 17)
         devices(False, True); check("switching it on opens the app", lambda: shown(A) and not prompt())
+    if "windows" in sections:
+        print("-- An app with two windows")
+        devices(False, False); config([])
+        second = f"{A}-second"
+        a = run(work / f"{A}.exe", A, second); check("both windows open", lambda: shown(A) and shown(second))
+        g = guard(); check("both are hidden", lambda: not shown(A) and not shown(second) and prompt())
+        enter("4821"); check("the PIN brings both back", lambda: shown(A) and shown(second))
+    if "notify" in sections:
+        print("-- Notifications")
+        def found(text): return int(subprocess.run([target / "examples/notify_probe.exe", text], capture_output=True, text=True).stdout or -1)
+        def notify(): u.PostMessageW(win(A), 0x8000, 0, 0)
+        secret, hidden = f"secret-{A}", "Unlock the app to read it"
+        devices(True, False); config([(PHONE, "Phone")], away=1)
+        a = app(A); check("test app opens", lambda: shown(A))
+        g = guard(); time.sleep(1.5)
+        notify(); check("an open app's notification is left alone", lambda: found(secret) == 1)
+        stays("and stays", lambda: found(secret) == 1 and found(hidden) == 0, 1)
+        devices(False, False); check("the app locks", lambda: not shown(A) and prompt(), 8)
+        check("what it had shown is hidden", lambda: found(secret) == 0 and found(hidden) == 1)
+        notify(); check("a new one is counted without its text", lambda: found("You got 2 notifications from") == 1 and found(secret) == 0)
+        stays("its text doesn't come back", lambda: found(secret) == 0, 1)
+        enter("4821"); check("unlocking removes the placeholder", lambda: shown(A) and found(hidden) == 0)
+        notify(); check("and notifications are normal again", lambda: found(secret) == 1)
     if "recovery" in sections:
         print("-- Recovery")
         devices(False, False); config([])
@@ -268,4 +303,5 @@ finally:
     for p in procs:
         if p.poll() is None: p.kill()
     for p in procs: p.wait()
+    clean_registry()
     shutil.rmtree(work, ignore_errors=True)

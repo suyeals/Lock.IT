@@ -30,6 +30,7 @@ pub struct Settings {
     pub start_hidden_at_startup: bool,
     pub confirm_remove: bool,
     pub enable_global_hotkey: bool,
+    pub hide_notifications: bool,
     pub monitor_ms: u32,
     pub away_seconds: u32,
     pub theme: Theme,
@@ -42,6 +43,7 @@ impl Default for Settings {
             start_hidden_at_startup: true,
             confirm_remove: true,
             enable_global_hotkey: true,
+            hide_notifications: true,
             monitor_ms: 350,
             away_seconds: 30,
             theme: Theme::System,
@@ -144,7 +146,10 @@ fn app_data() -> PathBuf {
 /// settings. The old folder is left as it was.
 pub fn import_window_guard() {
     let (old, new) = (app_data().join("WindowGuard"), dir());
-    if std::env::var_os("LOCKIT_CONFIG_DIR").is_some() || new.join("config.json").exists() || !old.join("config.json").exists() {
+    if std::env::var_os("LOCKIT_CONFIG_DIR").is_some()
+        || new.join("config.json").exists()
+        || !old.join("config.json").exists()
+    {
         return;
     }
     let _ = std::fs::create_dir_all(&new);
@@ -160,7 +165,10 @@ impl Config {
         // Taking that for "no configuration" would lose the PIN at the next save.
         let bytes = match retry(|| std::fs::read(&file)) {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                return Self { config_version: CONFIG_VERSION, ..Self::default() };
+                return Self {
+                    config_version: CONFIG_VERSION,
+                    ..Self::default()
+                };
             }
             r => r.unwrap_or_default(),
         };
@@ -170,7 +178,10 @@ impl Config {
             _ => {
                 // Keep the damaged file so the PIN and app list can be recovered.
                 let _ = std::fs::copy(&file, dir.join("config.damaged.json"));
-                Self { config_version: CONFIG_VERSION, ..Self::default() }
+                Self {
+                    config_version: CONFIG_VERSION,
+                    ..Self::default()
+                }
             }
         }
     }
@@ -192,7 +203,12 @@ impl Config {
         if apps.is_empty() {
             // Pre-0.3 files held a single target.
             if let Some(path) = v.get("target_path").and_then(Value::as_str) {
-                apps.push(App { id: String::new(), name: String::new(), path: path.trim().into(), relock_on_close: true });
+                apps.push(App {
+                    id: String::new(),
+                    name: String::new(),
+                    path: path.trim().into(),
+                    relock_on_close: true,
+                });
             }
         }
         for a in &mut apps {
@@ -225,7 +241,10 @@ impl Config {
     }
 
     pub fn save(&self, dir: &Path) -> std::io::Result<()> {
-        write_atomic(&dir.join("config.json"), &serde_json::to_string_pretty(self)?)
+        write_atomic(
+            &dir.join("config.json"),
+            &serde_json::to_string_pretty(self)?,
+        )
     }
 }
 
@@ -244,7 +263,9 @@ pub fn write_atomic(file: &Path, text: &str) -> std::io::Result<()> {
 fn retry<T>(f: impl Fn() -> std::io::Result<T>) -> std::io::Result<T> {
     for _ in 0..10 {
         match f() {
-            Err(e) if e.kind() != std::io::ErrorKind::NotFound => std::thread::sleep(std::time::Duration::from_millis(50)),
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                std::thread::sleep(std::time::Duration::from_millis(50))
+            }
             r => return r,
         }
     }
@@ -254,18 +275,27 @@ fn retry<T>(f: impl Fn() -> std::io::Result<T>) -> std::io::Result<T> {
 /// Added to window class and mutex names, so that test runs of a debug build
 /// don't meet each other or the copy that is really in use.
 pub fn instance_name(base: &str) -> windows::core::HSTRING {
-    let suffix = if cfg!(debug_assertions) { std::env::var("LOCKIT_INSTANCE").unwrap_or_default() } else { String::new() };
+    let suffix = if cfg!(debug_assertions) {
+        std::env::var("LOCKIT_INSTANCE").unwrap_or_default()
+    } else {
+        String::new()
+    };
     format!("{base}{suffix}").into()
 }
 
 pub fn file_name(path: &str) -> String {
-    Path::new(path).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
+    Path::new(path)
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default()
 }
 
 /// `firefox.exe` reads better as `firefox`.
 pub fn display_name(exe: &str) -> &str {
     match exe.len().checked_sub(4) {
-        Some(n) if n > 0 && exe.is_char_boundary(n) && exe[n..].eq_ignore_ascii_case(".exe") => &exe[..n],
+        Some(n) if n > 0 && exe.is_char_boundary(n) && exe[n..].eq_ignore_ascii_case(".exe") => {
+            &exe[..n]
+        }
         _ => exe,
     }
 }
@@ -291,7 +321,12 @@ mod tests {
     fn new_pins_round_trip() {
         let rec = PinRecord::create("123456");
         assert!(rec.verify("123456") && !rec.verify("123457") && !rec.verify(""));
-        assert!(valid_pin("1234") && !valid_pin("123") && !valid_pin("12a4") && !valid_pin("1234567890123"));
+        assert!(
+            valid_pin("1234")
+                && !valid_pin("123")
+                && !valid_pin("12a4")
+                && !valid_pin("1234567890123")
+        );
     }
 
     #[test]
@@ -313,8 +348,19 @@ mod tests {
     #[test]
     fn away_times_survive_a_reload() {
         for s in AWAY_SECONDS {
-            let c = Config { settings: Settings { away_seconds: s, ..Default::default() }, ..Default::default() };
-            assert_eq!(Config::from_value(&serde_json::to_value(&c).unwrap()).settings.away_seconds, s);
+            let c = Config {
+                settings: Settings {
+                    away_seconds: s,
+                    ..Default::default()
+                },
+                ..Default::default()
+            };
+            assert_eq!(
+                Config::from_value(&serde_json::to_value(&c).unwrap())
+                    .settings
+                    .away_seconds,
+                s
+            );
         }
         assert!(AWAY_SECONDS.contains(&Settings::default().away_seconds));
     }
@@ -325,8 +371,14 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("config.json"), [0u8, 0xff, 0]).unwrap();
         assert!(Config::load(&dir).pin.is_none());
-        assert_eq!(std::fs::read(dir.join("config.damaged.json")).unwrap(), [0u8, 0xff, 0]);
-        let c = Config { start_with_windows: true, ..Default::default() };
+        assert_eq!(
+            std::fs::read(dir.join("config.damaged.json")).unwrap(),
+            [0u8, 0xff, 0]
+        );
+        let c = Config {
+            start_with_windows: true,
+            ..Default::default()
+        };
         c.save(&dir).unwrap();
         assert!(Config::load(&dir).start_with_windows);
         std::fs::remove_dir_all(dir).unwrap();

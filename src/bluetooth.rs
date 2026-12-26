@@ -4,7 +4,9 @@
 use std::collections::{BTreeMap, HashMap};
 use std::time::{Duration, Instant};
 use windows::Devices::Bluetooth::GenericAttributeProfile::GattCommunicationStatus;
-use windows::Devices::Bluetooth::{BluetoothCacheMode, BluetoothDevice, BluetoothError, BluetoothLEDevice};
+use windows::Devices::Bluetooth::{
+    BluetoothCacheMode, BluetoothDevice, BluetoothError, BluetoothLEDevice,
+};
 use windows::Devices::Enumeration::{DeviceInformation, DeviceInformationKind};
 use windows::Foundation::Collections::IIterable;
 use windows::Foundation::IReference;
@@ -43,7 +45,7 @@ const LIST_LIMIT: Duration = Duration::from_secs(5);
 const ASK_LIMIT: Duration = Duration::from_secs(15);
 
 /// Waits for a Windows operation, but gives up and cancels it after `limit`.
-fn wait<T: RuntimeType + 'static>(operation: IAsyncOperation<T>, limit: Duration) -> Result<T> {
+pub fn wait<T: RuntimeType + 'static>(operation: IAsyncOperation<T>, limit: Duration) -> Result<T> {
     let end = Instant::now() + limit;
     while operation.Status()? == AsyncStatus::Started {
         if Instant::now() >= end {
@@ -60,18 +62,31 @@ fn wait<T: RuntimeType + 'static>(operation: IAsyncOperation<T>, limit: Duration
 pub fn paired_devices() -> Result<Vec<Device>> {
     let mut found = Vec::new();
     let selectors = [
-        (false, BluetoothDevice::GetDeviceSelectorFromPairingState(true)?),
-        (true, BluetoothLEDevice::GetDeviceSelectorFromPairingState(true)?),
+        (
+            false,
+            BluetoothDevice::GetDeviceSelectorFromPairingState(true)?,
+        ),
+        (
+            true,
+            BluetoothLEDevice::GetDeviceSelectorFromPairingState(true)?,
+        ),
     ];
     for (low_energy, selector) in selectors {
-        let props: IIterable<HSTRING> = vec![HSTRING::from(IS_CONNECTED), HSTRING::from(CONTAINER_ID)].into();
+        let props: IIterable<HSTRING> =
+            vec![HSTRING::from(IS_CONNECTED), HSTRING::from(CONTAINER_ID)].into();
         let list = wait(
-            DeviceInformation::FindAllAsyncWithKindAqsFilterAndAdditionalProperties(&selector, &props, DeviceInformationKind::AssociationEndpoint)?,
+            DeviceInformation::FindAllAsyncWithKindAqsFilterAndAdditionalProperties(
+                &selector,
+                &props,
+                DeviceInformationKind::AssociationEndpoint,
+            )?,
             LIST_LIMIT,
         )?;
         for info in &list {
             let id = info.Id()?.to_string_lossy();
-            let Some(address) = address_from_id(&id) else { continue };
+            let Some(address) = address_from_id(&id) else {
+                continue;
+            };
             let props = info.Properties()?;
             let connected = props
                 .Lookup(&HSTRING::from(IS_CONNECTED))
@@ -83,7 +98,14 @@ pub fn paired_devices() -> Result<Vec<Device>> {
                 .and_then(|v| v.cast::<IReference<GUID>>())
                 .and_then(|v| v.Value())
                 .map_or(0, |g| g.to_u128());
-            found.push(Endpoint { low_energy, id, address, container, name: info.Name()?.to_string_lossy().trim().to_owned(), connected });
+            found.push(Endpoint {
+                low_energy,
+                id,
+                address,
+                container,
+                name: info.Name()?.to_string_lossy().trim().to_owned(),
+                connected,
+            });
         }
     }
     Ok(merge(found))
@@ -109,10 +131,19 @@ fn merge(found: Vec<Endpoint>) -> Vec<Device> {
     let (classic, low_energy): (Vec<_>, Vec<_>) = found.into_iter().partition(|e| !e.low_energy);
     for e in classic.into_iter().chain(low_energy) {
         let known = (e.container != 0 && e.container != THIS_PC).then_some(e.container);
-        let at = known.and_then(|c| by_container.get(&c).copied()).or_else(|| list.iter().position(|d| d.has(&e.address))).unwrap_or_else(|| {
-            list.push(Device { addresses: Vec::new(), name: String::new(), connected: false, classic_id: None, low_energy_id: None });
-            list.len() - 1
-        });
+        let at = known
+            .and_then(|c| by_container.get(&c).copied())
+            .or_else(|| list.iter().position(|d| d.has(&e.address)))
+            .unwrap_or_else(|| {
+                list.push(Device {
+                    addresses: Vec::new(),
+                    name: String::new(),
+                    connected: false,
+                    classic_id: None,
+                    low_energy_id: None,
+                });
+                list.len() - 1
+            });
         if let Some(c) = known {
             by_container.insert(c, at);
         }
@@ -124,7 +155,12 @@ fn merge(found: Vec<Endpoint>) -> Vec<Device> {
         if !d.has(&e.address) {
             d.addresses.push(e.address);
         }
-        (if e.low_energy { &mut d.low_energy_id } else { &mut d.classic_id }).get_or_insert(e.id);
+        (if e.low_energy {
+            &mut d.low_energy_id
+        } else {
+            &mut d.classic_id
+        })
+        .get_or_insert(e.id);
     }
     for d in &mut list {
         if d.name.is_empty() {
@@ -146,12 +182,21 @@ pub fn answers(device: &Device) -> bool {
     let ask = || -> Result<bool> {
         if let Some(id) = &device.classic_id {
             let d = wait(BluetoothDevice::FromIdAsync(&HSTRING::from(id))?, ASK_LIMIT)?;
-            let found = wait(d.GetRfcommServicesWithCacheModeAsync(BluetoothCacheMode::Uncached)?, ASK_LIMIT)?;
+            let found = wait(
+                d.GetRfcommServicesWithCacheModeAsync(BluetoothCacheMode::Uncached)?,
+                ASK_LIMIT,
+            )?;
             // Out of range can be reported as success with an empty list.
             Ok(found.Error()? == BluetoothError::Success && found.Services()?.Size()? > 0)
         } else if let Some(id) = &device.low_energy_id {
-            let d = wait(BluetoothLEDevice::FromIdAsync(&HSTRING::from(id))?, ASK_LIMIT)?;
-            let found = wait(d.GetGattServicesWithCacheModeAsync(BluetoothCacheMode::Uncached)?, ASK_LIMIT)?;
+            let d = wait(
+                BluetoothLEDevice::FromIdAsync(&HSTRING::from(id))?,
+                ASK_LIMIT,
+            )?;
+            let found = wait(
+                d.GetGattServicesWithCacheModeAsync(BluetoothCacheMode::Uncached)?,
+                ASK_LIMIT,
+            )?;
             Ok(found.Status()? == GattCommunicationStatus::Success)
         } else {
             Ok(false)
@@ -180,8 +225,8 @@ impl Presence {
 /// Unanswered questions needed before a silent device counts as gone, so that a
 /// single lost one can't lock the apps when the chosen time is short.
 const MISSES: u32 = 2;
-/// But past the chosen time plus this, silence is enough.
-/// Room for one question that runs into its limit and a slow answer to the next.
+/// Past the chosen time plus this, silence alone is enough. Leaves room for one
+/// question that runs into its limit and a slow answer to the next.
 const EXTRA: Duration = Duration::from_secs(20);
 
 /// What is known about one trusted device.
@@ -191,7 +236,7 @@ struct Track {
     /// Keyboards and the like hold their link as long as they are on, so losing
     /// it needs no second opinion. Idle phones drop theirs all the time.
     steady: bool,
-    /// Unanswered questions since then.
+    /// Unanswered questions since it was last seen.
     misses: u32,
     /// When the question still under way was asked.
     asked: Option<Instant>,
@@ -221,8 +266,13 @@ impl Tracker {
     }
 
     pub fn answered(&mut self, address: &str, yes: bool, now: Instant, grace: Duration) {
-        let company = self.tracks.iter().any(|(a, t)| a != address && state(t, now, grace).here());
-        let Some(t) = self.tracks.get_mut(address) else { return };
+        let company = self
+            .tracks
+            .iter()
+            .any(|(a, t)| a != address && state(t, now, grace).here());
+        let Some(t) = self.tracks.get_mut(address) else {
+            return;
+        };
         t.asked = None;
         let pause = if yes {
             (t.seen, t.misses) = (Some(now), 0);
@@ -245,8 +295,12 @@ impl Tracker {
     pub fn ask(&mut self, address: &str, now: Instant) -> bool {
         // Longer than the two steps of a question can take together.
         const LOST: Duration = Duration::from_secs(40);
-        let Some(t) = self.tracks.get_mut(address) else { return false };
-        let busy = t.asked.is_some_and(|at| now.saturating_duration_since(at) < LOST);
+        let Some(t) = self.tracks.get_mut(address) else {
+            return false;
+        };
+        let busy = t
+            .asked
+            .is_some_and(|at| now.saturating_duration_since(at) < LOST);
         if busy || t.ask_at.is_some_and(|at| at > now) {
             return false;
         }
@@ -255,13 +309,17 @@ impl Tracker {
     }
 
     pub fn state(&self, address: &str, now: Instant, grace: Duration) -> Presence {
-        self.tracks.get(address).map_or(Presence::Checking, |t| state(t, now, grace))
+        self.tracks
+            .get(address)
+            .map_or(Presence::Checking, |t| state(t, now, grace))
     }
 }
 
 fn state(t: &Track, now: Instant, grace: Duration) -> Presence {
     match t.seen.map(|s| now.saturating_duration_since(s)) {
-        Some(silent) if silent < grace || (!t.steady && t.misses < MISSES && silent < grace + EXTRA) => {
+        Some(silent)
+            if silent < grace || (!t.steady && t.misses < MISSES && silent < grace + EXTRA) =>
+        {
             if t.misses > 0 || (t.steady && !silent.is_zero()) {
                 Presence::Leaving(grace.saturating_sub(silent).as_secs_f32().ceil() as u32)
             } else {
@@ -346,7 +404,10 @@ mod tests {
         for _ in 0..4 {
             k.answered("b", false, at(t, 8), GRACE);
         }
-        assert!(!k.ask("b", at(t, 20)) && k.ask("b", at(t, 23)), "a is here, so b is asked rarely");
+        assert!(
+            !k.ask("b", at(t, 20)) && k.ask("b", at(t, 23)),
+            "a is here, so b is asked rarely"
+        );
         k.keep(&["b"]);
         assert!(!k.ask("a", at(t, 99)), "no longer trusted");
         assert_eq!(k.state("a", at(t, 9), GRACE), Presence::Checking);
@@ -355,7 +416,12 @@ mod tests {
     #[test]
     fn both_halves_of_a_phone_are_one_device() {
         let e = |low_energy, address: &str, container, name: &str, connected| Endpoint {
-            low_energy, id: format!("id-{address}"), address: address.into(), container, name: name.into(), connected,
+            low_energy,
+            id: format!("id-{address}"),
+            address: address.into(),
+            container,
+            name: name.into(),
+            connected,
         };
         let list = merge(vec![
             e(true, "le", 7, "S2", true),
@@ -369,15 +435,22 @@ mod tests {
         let phone = list.iter().find(|d| d.has("le")).unwrap();
         assert_eq!(phone.addresses, ["classic", "le"]);
         assert!(phone.connected);
-        assert_eq!((phone.classic_id.as_deref(), phone.low_energy_id.as_deref()), (Some("id-classic"), Some("id-le")));
+        assert_eq!(
+            (phone.classic_id.as_deref(), phone.low_energy_id.as_deref()),
+            (Some("id-classic"), Some("id-le"))
+        );
         assert!(list.iter().any(|d| d.name == "Bluetooth device keys"));
-        assert_eq!(list.iter().find(|d| d.has("watch")).unwrap().addresses, ["watch"]);
+        assert_eq!(
+            list.iter().find(|d| d.has("watch")).unwrap().addresses,
+            ["watch"]
+        );
     }
 
     #[test]
     fn parses_device_addresses() {
         assert_eq!(
-            address_from_id("BluetoothLE#BluetoothLE00:11:22:33:44:55-AA:bb:cc:dd:ee:0f").as_deref(),
+            address_from_id("BluetoothLE#BluetoothLE00:11:22:33:44:55-AA:bb:cc:dd:ee:0f")
+                .as_deref(),
             Some("aa:bb:cc:dd:ee:0f")
         );
         assert_eq!(address_from_id("Bluetooth#nonsense"), None);

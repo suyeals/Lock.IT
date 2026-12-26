@@ -29,7 +29,10 @@ pub struct Policy {
 
 impl Policy {
     pub fn new(pin_required: impl IntoIterator<Item = String>) -> Self {
-        Self { pin_required: pin_required.into_iter().collect(), ..Self::default() }
+        Self {
+            pin_required: pin_required.into_iter().collect(),
+            ..Self::default()
+        }
     }
 
     pub fn access(&self, id: &str) -> Access {

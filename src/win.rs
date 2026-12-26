@@ -7,15 +7,15 @@ use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::Storage::FileSystem::FILE_ATTRIBUTE_NORMAL;
+use windows::Win32::System::Com::*;
 use windows::Win32::System::Diagnostics::ToolHelp::*;
 use windows::Win32::System::Registry::*;
-use windows::Win32::System::Com::*;
 use windows::Win32::System::TaskScheduler::*;
 use windows::Win32::System::Threading::*;
 use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
-use windows::core::{BOOL, BSTR, HSTRING, PCWSTR, PWSTR, w};
+use windows::core::{BOOL, BSTR, GUID, HSTRING, Interface, PCWSTR, PWSTR, w};
 
 pub struct Proc {
     pub name: String,
@@ -34,10 +34,19 @@ pub fn processes() -> Procs {
         let Ok(snap) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else {
             return out;
         };
-        let mut e = PROCESSENTRY32W { dwSize: size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
+        let mut e = PROCESSENTRY32W {
+            dwSize: size_of::<PROCESSENTRY32W>() as u32,
+            ..Default::default()
+        };
         let mut more = Process32FirstW(snap, &mut e).is_ok();
         while more {
-            out.insert(e.th32ProcessID, Proc { name: from_wide(&e.szExeFile), parent: e.th32ParentProcessID });
+            out.insert(
+                e.th32ProcessID,
+                Proc {
+                    name: from_wide(&e.szExeFile),
+                    parent: e.th32ParentProcessID,
+                },
+            );
             more = Process32NextW(snap, &mut e).is_ok();
         }
         let _ = CloseHandle(snap);
@@ -58,7 +67,8 @@ pub fn process_path(pid: u32) -> Option<String> {
     with_process(pid, |h| unsafe {
         let mut buf = vec![0u16; 32768];
         let mut n = buf.len() as u32;
-        QueryFullProcessImageNameW(h, PROCESS_NAME_FORMAT(0), PWSTR(buf.as_mut_ptr()), &mut n).ok()?;
+        QueryFullProcessImageNameW(h, PROCESS_NAME_FORMAT(0), PWSTR(buf.as_mut_ptr()), &mut n)
+            .ok()?;
         Some(String::from_utf16_lossy(&buf[..n as usize]))
     })
 }
@@ -73,7 +83,10 @@ fn started_at(pid: u32) -> Option<u64> {
 }
 
 pub fn normalize(path: &str) -> String {
-    std::path::absolute(path).unwrap_or_else(|_| PathBuf::from(path)).to_string_lossy().to_lowercase()
+    std::path::absolute(path)
+        .unwrap_or_else(|_| PathBuf::from(path))
+        .to_string_lossy()
+        .to_lowercase()
 }
 
 /// Processes of a protected app: exact path matches, else the same file name
@@ -91,7 +104,9 @@ pub fn target_pids(app: &App, procs: &Procs) -> BTreeSet<u32> {
     let exact: BTreeSet<u32> = same_name
         .iter()
         .copied()
-        .filter(|&pid| !app.path.is_empty() && process_path(pid).is_some_and(|p| normalize(&p) == wanted))
+        .filter(|&pid| {
+            !app.path.is_empty() && process_path(pid).is_some_and(|p| normalize(&p) == wanted)
+        })
         .collect();
     let roots = if exact.is_empty() { same_name } else { exact };
     descendants(procs, roots, std::process::id(), started_at)
@@ -99,7 +114,12 @@ pub fn target_pids(app: &App, procs: &Procs) -> BTreeSet<u32> {
 
 /// Windows reuses process IDs, so a "parent" younger than its child is a
 /// different process. `own` is never included, whoever started Lock.IT.
-fn descendants(procs: &Procs, roots: BTreeSet<u32>, own: u32, started: impl Fn(u32) -> Option<u64>) -> BTreeSet<u32> {
+fn descendants(
+    procs: &Procs,
+    roots: BTreeSet<u32>,
+    own: u32,
+    started: impl Fn(u32) -> Option<u64>,
+) -> BTreeSet<u32> {
     let mut children: HashMap<u32, Vec<u32>> = HashMap::new();
     for (&pid, p) in procs {
         children.entry(p.parent).or_default().push(pid);
@@ -167,7 +187,13 @@ pub fn app_pid(h: isize) -> u32 {
     let pid = window_pid(h);
     let mut found = (pid, pid);
     if class(hwnd(h)) == "ApplicationFrameWindow" {
-        unsafe { let _ = EnumChildWindows(Some(hwnd(h)), Some(cb), LPARAM(&mut found as *mut _ as isize)); }
+        unsafe {
+            let _ = EnumChildWindows(
+                Some(hwnd(h)),
+                Some(cb),
+                LPARAM(&mut found as *mut _ as isize),
+            );
+        }
     }
     found.1
 }
@@ -190,7 +216,10 @@ pub fn hide(h: isize) -> bool {
 
 /// Without `activate`, whatever the user is typing in keeps the keyboard.
 pub fn show(h: isize, activate: bool) -> bool {
-    unsafe { is_window(h) && ShowWindowAsync(hwnd(h), if activate { SW_SHOW } else { SW_SHOWNA }).as_bool() }
+    unsafe {
+        is_window(h)
+            && ShowWindowAsync(hwnd(h), if activate { SW_SHOW } else { SW_SHOWNA }).as_bool()
+    }
 }
 
 pub fn title(h: isize) -> String {
@@ -218,7 +247,10 @@ pub fn running_windows() -> Vec<RunningWindow> {
             hwnd: h,
             pid,
             title: title(h).trim().to_owned(),
-            exe: procs.get(&pid).map(|p| p.name.clone()).unwrap_or_else(|| "?".into()),
+            exe: procs
+                .get(&pid)
+                .map(|p| p.name.clone())
+                .unwrap_or_else(|| "?".into()),
             path: process_path(pid).unwrap_or_default(),
         })
         // Explorer owns the desktop and can't be protected.
@@ -231,13 +263,29 @@ pub fn running_windows() -> Vec<RunningWindow> {
 /// Suspended Store apps keep "visible" windows that aren't on screen.
 fn cloaked(h: isize) -> bool {
     let mut v = 0u32;
-    unsafe { DwmGetWindowAttribute(hwnd(h), DWMWA_CLOAKED, &mut v as *mut _ as *mut _, 4).is_ok() && v != 0 }
+    unsafe {
+        DwmGetWindowAttribute(hwnd(h), DWMWA_CLOAKED, &mut v as *mut _ as *mut _, 4).is_ok()
+            && v != 0
+    }
 }
 
 pub fn open(target: impl AsRef<std::ffi::OsStr>) -> Result<(), String> {
     let t = HSTRING::from(target.as_ref());
-    let r = unsafe { ShellExecuteW(None, w!("open"), &t, PCWSTR::null(), PCWSTR::null(), SW_SHOWNORMAL) };
-    if r.0 as isize > 32 { Ok(()) } else { Err(format!("Windows could not open {}", t.to_string_lossy())) }
+    let r = unsafe {
+        ShellExecuteW(
+            None,
+            w!("open"),
+            &t,
+            PCWSTR::null(),
+            PCWSTR::null(),
+            SW_SHOWNORMAL,
+        )
+    };
+    if r.0 as isize > 32 {
+        Ok(())
+    } else {
+        Err(format!("Windows could not open {}", t.to_string_lossy()))
+    }
 }
 
 /// The local time, as `14:05:09`.
@@ -276,11 +324,13 @@ pub fn exe_icon(path: &str) -> Option<Vec<u8>> {
             let old = SelectObject(dc, bmp.into());
             if DrawIconEx(dc, 0, 0, icon, N, N, 0, None, DI_NORMAL).is_ok() {
                 let _ = GdiFlush();
-                let mut px = std::slice::from_raw_parts(bits as *const u8, (N * N * 4) as usize).to_vec();
-                let opaque = px.chunks_exact(4).all(|p| p[3] == 0);
-                for p in px.chunks_exact_mut(4) {
+                let mut px =
+                    std::slice::from_raw_parts(bits as *const u8, (N * N * 4) as usize).to_vec();
+                // Old icons have no alpha channel, so every pixel looks transparent.
+                let no_alpha = px.as_chunks::<4>().0.iter().all(|p| p[3] == 0);
+                for p in px.as_chunks_mut::<4>().0 {
                     p.swap(0, 2);
-                    if opaque && (p[0] | p[1] | p[2]) != 0 {
+                    if no_alpha && (p[0] | p[1] | p[2]) != 0 {
                         p[3] = 255;
                     }
                 }
@@ -299,9 +349,124 @@ pub fn exe_icon(path: &str) -> Option<Vec<u8>> {
 pub fn exe_hicon(path: &str) -> Option<HICON> {
     let mut info = SHFILEINFOW::default();
     let ok = unsafe {
-        SHGetFileInfoW(&HSTRING::from(path), FILE_ATTRIBUTE_NORMAL, Some(&mut info), size_of::<SHFILEINFOW>() as u32, SHGFI_ICON | SHGFI_LARGEICON)
+        SHGetFileInfoW(
+            &HSTRING::from(path),
+            FILE_ATTRIBUTE_NORMAL,
+            Some(&mut info),
+            size_of::<SHFILEINFOW>() as u32,
+            SHGFI_ICON | SHGFI_LARGEICON,
+        )
     };
     (ok != 0 && !info.hIcon.is_invalid()).then_some(info.hIcon)
+}
+
+/// Windows shows notifications only for app IDs it knows. Gives this one a name
+/// and an icon.
+pub fn register_app_id(id: &HSTRING) -> bool {
+    let icon = crate::config::dir().join("icon.png");
+    if !icon.exists() {
+        let _ = std::fs::create_dir_all(crate::config::dir());
+        let _ = std::fs::write(&icon, include_bytes!("../assets/lockit_icon.png"));
+    }
+    let key = HSTRING::from(format!(
+        r"Software\Classes\AppUserModelId\{}",
+        id.to_string_lossy()
+    ));
+    let set = |name: PCWSTR, value: &str| {
+        let value: Vec<u16> = value.encode_utf16().chain([0]).collect();
+        unsafe {
+            RegSetKeyValueW(
+                HKEY_CURRENT_USER,
+                &key,
+                name,
+                REG_SZ.0,
+                Some(value.as_ptr() as *const _),
+                (value.len() * 2) as u32,
+            )
+        }
+        .is_ok()
+    };
+    set(w!("DisplayName"), "Lock.IT") && set(w!("IconUri"), &icon.to_string_lossy())
+}
+
+/// The program that owns a tray icon, by the number Windows gave the icon.
+pub fn tray_icon_program(key: &str) -> Option<String> {
+    let path = HSTRING::from(format!(r"Control Panel\NotifyIconSettings\{key}"));
+    let mut buf = [0u16; 2048];
+    let mut bytes = size_of_val(&buf) as u32;
+    let r = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            &path,
+            w!("ExecutablePath"),
+            RRF_RT_REG_SZ,
+            None,
+            Some(buf.as_mut_ptr() as *mut _),
+            Some(&mut bytes),
+        )
+    };
+    r.is_ok().then(|| from_wide(&buf))
+}
+
+const LINK_TARGET: PROPERTYKEY = PROPERTYKEY {
+    fmtid: GUID::from_u128(0xb9b4b3fc_2b51_4a42_b5d8_324146afcf25),
+    pid: 2,
+};
+const LINK_ARGUMENTS: PROPERTYKEY = PROPERTYKEY {
+    fmtid: GUID::from_u128(0x436f2667_14e2_4feb_b30a_146c53b5b674),
+    pid: 100,
+};
+
+/// App IDs in the Start menu and the file names of their programs, lower case.
+pub fn start_menu_programs() -> HashMap<String, Vec<String>> {
+    let mut out = HashMap::new();
+    let mut read = || -> windows::core::Result<()> {
+        unsafe {
+            CoInitializeEx(None, COINIT_MULTITHREADED).ok()?;
+            let folder: IShellItem =
+                SHGetKnownFolderItem(&FOLDERID_AppsFolder, KF_FLAG_DEFAULT, None)?;
+            let items: IEnumShellItems = folder.BindToHandler(None, &BHID_EnumItems)?;
+            loop {
+                let mut item = [None];
+                items.Next(&mut item, None)?;
+                let Some(item) = item[0].take() else {
+                    return Ok(());
+                };
+                let take = |p: PWSTR| {
+                    let s = p.to_string().unwrap_or_default().to_lowercase();
+                    CoTaskMemFree(Some(p.0 as *const _));
+                    s
+                };
+                let Ok(id) = item.GetDisplayName(SIGDN_PARENTRELATIVEPARSING).map(take) else {
+                    continue;
+                };
+                let link: IShellItem2 = item.cast()?;
+                let target = link.GetString(&LINK_TARGET).map(take).unwrap_or_default();
+                let arguments = link
+                    .GetString(&LINK_ARGUMENTS)
+                    .map(take)
+                    .unwrap_or_default();
+                out.insert(id, link_programs(&target, &arguments));
+            }
+        }
+    };
+    let _ = read();
+    out
+}
+
+/// Some shortcuts start an updater or helper that is told the real program, as
+/// in `Update.exe --processStart Discord.exe`. Expects lower case.
+fn link_programs(target: &str, arguments: &str) -> Vec<String> {
+    let target = crate::config::file_name(target).replace("_proxy.exe", ".exe");
+    let named = arguments
+        .split([' ', '"', '='])
+        .filter(|a| a.ends_with(".exe"))
+        .map(crate::config::file_name);
+    [target]
+        .into_iter()
+        .chain(named)
+        .filter(|p| !p.is_empty())
+        .collect()
 }
 
 const RUN_KEY: PCWSTR = w!(r"Software\Microsoft\Windows\CurrentVersion\Run");
@@ -314,7 +479,17 @@ const OLD_RUN_VALUE: PCWSTR = w!("WindowGuard");
 fn startup_command() -> Option<String> {
     let mut buf = [0u16; 2048];
     let mut bytes = size_of_val(&buf) as u32;
-    let r = unsafe { RegGetValueW(HKEY_CURRENT_USER, RUN_KEY, RUN_VALUE, RRF_RT_REG_SZ, None, Some(buf.as_mut_ptr() as *mut _), Some(&mut bytes)) };
+    let r = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            RUN_KEY,
+            RUN_VALUE,
+            RRF_RT_REG_SZ,
+            None,
+            Some(buf.as_mut_ptr() as *mut _),
+            Some(&mut bytes),
+        )
+    };
     r.is_ok().then(|| from_wide(&buf))
 }
 
@@ -330,11 +505,22 @@ fn own_startup_command() -> String {
 pub fn startup_state() -> Option<bool> {
     let task = with_tasks(|folder| unsafe {
         let task = folder.GetTask(&BSTR::from(task_name()))?;
-        Ok((String::from_utf16_lossy(&task.Xml()?), task.Enabled()?.as_bool()))
+        Ok((
+            String::from_utf16_lossy(&task.Xml()?),
+            task.Enabled()?.as_bool(),
+        ))
     });
     match task {
-        Ok((xml, on)) if xml.to_lowercase().contains(&escape(&own_exe().to_string_lossy()).to_lowercase()) => Some(on),
-        _ => startup_command().is_some_and(|c| c.eq_ignore_ascii_case(&own_startup_command())).then_some(true),
+        Ok((xml, on))
+            if xml
+                .to_lowercase()
+                .contains(&escape(&own_exe().to_string_lossy()).to_lowercase()) =>
+        {
+            Some(on)
+        }
+        _ => startup_command()
+            .is_some_and(|c| c.eq_ignore_ascii_case(&own_startup_command()))
+            .then_some(true),
     }
 }
 
@@ -343,7 +529,15 @@ pub fn set_startup(enabled: bool) -> Result<(), String> {
         let name = BSTR::from(task_name());
         if enabled {
             let none = VARIANT::default();
-            folder.RegisterTask(&name, &BSTR::from(task_xml()), TASK_CREATE_OR_UPDATE.0, &none, &none, TASK_LOGON_INTERACTIVE_TOKEN, &none)?;
+            folder.RegisterTask(
+                &name,
+                &BSTR::from(task_xml()),
+                TASK_CREATE_OR_UPDATE.0,
+                &none,
+                &none,
+                TASK_LOGON_INTERACTIVE_TOKEN,
+                &none,
+            )?;
         } else if folder.GetTask(&name).is_ok() {
             folder.DeleteTask(&name, 0)?;
         }
@@ -352,7 +546,12 @@ pub fn set_startup(enabled: bool) -> Result<(), String> {
     if enabled && made.is_err() {
         set_run_value()?;
     } else {
-        made.map_err(|e| format!("Could not change the Windows startup setting: {}", e.message()))?;
+        made.map_err(|e| {
+            format!(
+                "Could not change the Windows startup setting: {}",
+                e.message()
+            )
+        })?;
         delete_run_value(RUN_VALUE)?;
     }
     // Otherwise Window Guard 1.0 would start as well.
@@ -361,24 +560,47 @@ pub fn set_startup(enabled: bool) -> Result<(), String> {
 
 fn set_run_value() -> Result<(), String> {
     let cmd: Vec<u16> = own_startup_command().encode_utf16().chain([0]).collect();
-    run_result(unsafe { RegSetKeyValueW(HKEY_CURRENT_USER, RUN_KEY, RUN_VALUE, REG_SZ.0, Some(cmd.as_ptr() as *const _), (cmd.len() * 2) as u32) })
+    run_result(unsafe {
+        RegSetKeyValueW(
+            HKEY_CURRENT_USER,
+            RUN_KEY,
+            RUN_VALUE,
+            REG_SZ.0,
+            Some(cmd.as_ptr() as *const _),
+            (cmd.len() * 2) as u32,
+        )
+    })
 }
 
 fn delete_run_value(name: PCWSTR) -> Result<(), String> {
     let r = unsafe { RegDeleteKeyValueW(HKEY_CURRENT_USER, RUN_KEY, name) };
-    if r == ERROR_FILE_NOT_FOUND { Ok(()) } else { run_result(r) }
+    if r == ERROR_FILE_NOT_FOUND {
+        Ok(())
+    } else {
+        run_result(r)
+    }
 }
 
 fn run_result(r: WIN32_ERROR) -> Result<(), String> {
-    if r == ERROR_SUCCESS { Ok(()) } else { Err(format!("Could not change the Windows startup setting (error {}).", r.0)) }
+    if r == ERROR_SUCCESS {
+        Ok(())
+    } else {
+        Err(format!(
+            "Could not change the Windows startup setting (error {}).",
+            r.0
+        ))
+    }
 }
 
 /// Runs on its own thread, which can be set up for COM without affecting others.
-fn with_tasks<T: Send + 'static>(f: impl FnOnce(&ITaskFolder) -> windows::core::Result<T> + Send + 'static) -> windows::core::Result<T> {
+fn with_tasks<T: Send + 'static>(
+    f: impl FnOnce(&ITaskFolder) -> windows::core::Result<T> + Send + 'static,
+) -> windows::core::Result<T> {
     std::thread::spawn(move || unsafe {
         CoInitializeEx(None, COINIT_MULTITHREADED).ok()?;
         let r = (|| {
-            let service: ITaskService = CoCreateInstance(&TaskScheduler, None, CLSCTX_INPROC_SERVER)?;
+            let service: ITaskService =
+                CoCreateInstance(&TaskScheduler, None, CLSCTX_INPROC_SERVER)?;
             let none = VARIANT::default();
             service.Connect(&none, &none, &none, &none)?;
             f(&service.GetFolder(&BSTR::from("\\"))?)
@@ -400,8 +622,10 @@ fn task_name() -> String {
     format!("Lock.IT 2 startup ({})", user().1)
 }
 
-fn escape(s: &str) -> String {
-    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
+pub fn escape(s: &str) -> String {
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
 }
 
 fn task_xml() -> String {
@@ -426,7 +650,17 @@ mod tests {
     use super::*;
 
     fn procs(list: &[(u32, u32)]) -> Procs {
-        list.iter().map(|&(pid, parent)| (pid, Proc { name: "x".into(), parent })).collect()
+        list.iter()
+            .map(|&(pid, parent)| {
+                (
+                    pid,
+                    Proc {
+                        name: "x".into(),
+                        parent,
+                    },
+                )
+            })
+            .collect()
     }
 
     #[test]
@@ -444,6 +678,19 @@ mod tests {
     }
 
     #[test]
+    fn shortcuts_name_the_real_program() {
+        assert_eq!(
+            link_programs(r"c:\d\update.exe", "--processstart discord.exe"),
+            ["update.exe", "discord.exe"]
+        );
+        assert_eq!(
+            link_programs(r"c:\c\chrome_proxy.exe", "--app-id=x"),
+            ["chrome.exe"]
+        );
+        assert!(link_programs("", "").is_empty());
+    }
+
+    #[test]
     fn paths_compare_case_insensitively() {
         assert_eq!(normalize("C:/Apps/Foo.EXE"), normalize(r"c:\apps\foo.exe"));
     }
@@ -455,7 +702,16 @@ mod tests {
         assert_eq!(startup_state(), None);
         with_tasks(|f| unsafe {
             let none = VARIANT::default();
-            f.RegisterTask(&BSTR::from(task_name()), &BSTR::from(task_xml()), TASK_CREATE_OR_UPDATE.0, &none, &none, TASK_LOGON_INTERACTIVE_TOKEN, &none).map(|_| ())
+            f.RegisterTask(
+                &BSTR::from(task_name()),
+                &BSTR::from(task_xml()),
+                TASK_CREATE_OR_UPDATE.0,
+                &none,
+                &none,
+                TASK_LOGON_INTERACTIVE_TOKEN,
+                &none,
+            )
+            .map(|_| ())
         })
         .unwrap();
         let state = startup_state();

@@ -5,6 +5,7 @@
 mod bluetooth;
 mod config;
 mod engine;
+mod notify;
 mod policy;
 mod prompt;
 mod ui;
@@ -55,7 +56,9 @@ fn main() {
     };
 
     if original_running() {
-        let text = w!("Window Guard, the earlier version of Lock.IT, is still running. Only one of them can protect your apps at a time.\n\nRight-click its tray icon, choose Exit, then start Lock.IT again.");
+        let text = w!(
+            "Window Guard, the earlier version of Lock.IT, is still running. Only one of them can protect your apps at a time.\n\nRight-click its tray icon, choose Exit, then start Lock.IT again."
+        );
         unsafe { MessageBoxW(None, text, w!("Lock.IT"), MB_ICONWARNING | MB_SETFOREGROUND) };
         return;
     }
@@ -70,7 +73,9 @@ fn main() {
     }
     shared.wait_for_show();
     if let Err(e) = ui::run(shared.clone()) {
-        let text = windows::core::HSTRING::from(format!("The Lock.IT window could not open, but protection is still running in the tray.\n\n{e}"));
+        let text = windows::core::HSTRING::from(format!(
+            "The Lock.IT window could not open, but protection is still running in the tray.\n\n{e}"
+        ));
         unsafe { MessageBoxW(None, &text, w!("Lock.IT"), MB_ICONERROR) };
         loop {
             std::thread::park();
@@ -94,15 +99,25 @@ fn restart_after_crash(again: bool) {
         if std::fs::metadata(&file).is_ok_and(|m| m.len() > 100_000) {
             let _ = std::fs::remove_file(&file);
         }
-        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(file) {
-            let _ = writeln!(f, "Lock.IT {} thread {name}: {info}\n", env!("CARGO_PKG_VERSION"));
+        if let Ok(mut f) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(file)
+        {
+            let _ = writeln!(
+                f,
+                "Lock.IT {} thread {name}: {info}\n",
+                env!("CARGO_PKG_VERSION")
+            );
         }
         if name == engine::ASK_THREAD {
             return;
         }
         // Failing twice in a row would only repeat for ever.
         if !(again && started.elapsed() < Duration::from_secs(60)) {
-            let _ = std::process::Command::new(win::own_exe()).args(["--startup", AFTER_CRASH]).spawn();
+            let _ = std::process::Command::new(win::own_exe())
+                .args(["--startup", AFTER_CRASH])
+                .spawn();
         }
         std::process::exit(1);
     }));
@@ -112,5 +127,7 @@ fn restart_after_crash(again: bool) {
 fn original_running() -> bool {
     let own = std::process::id();
     std::env::var_os("LOCKIT_CONFIG_DIR").is_none()
-        && win::processes().iter().any(|(&pid, p)| pid != own && p.name.eq_ignore_ascii_case("WindowGuard.exe"))
+        && win::processes()
+            .iter()
+            .any(|(&pid, p)| pid != own && p.name.eq_ignore_ascii_case("WindowGuard.exe"))
 }

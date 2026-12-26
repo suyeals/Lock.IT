@@ -4,12 +4,16 @@
 use crate::engine::{self, Event};
 use std::cell::RefCell;
 use windows::Win32::Foundation::*;
-use windows::Win32::Graphics::Dwm::{DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DwmSetWindowAttribute};
+use windows::Win32::Graphics::Dwm::{
+    DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND,
+    DwmSetWindowAttribute,
+};
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::Graphics::GdiPlus::{
-    FillModeAlternate, GdipAddPathArcI, GdipClosePathFigure, GdipCreateFromHDC, GdipCreatePath, GdipCreatePen1, GdipCreateSolidFill, GdipDeleteBrush,
-    GdipDeleteGraphics, GdipDeletePath, GdipDeletePen, GdipDrawPath, GdipFillPath, GdipSetSmoothingMode, GdiplusStartup, GdiplusStartupInput,
-    SmoothingModeAntiAlias, UnitPixel,
+    FillModeAlternate, GdipAddPathArcI, GdipClosePathFigure, GdipCreateFromHDC, GdipCreatePath,
+    GdipCreatePen1, GdipCreateSolidFill, GdipDeleteBrush, GdipDeleteGraphics, GdipDeletePath,
+    GdipDeletePen, GdipDrawPath, GdipFillPath, GdipSetSmoothingMode, GdiplusStartup,
+    GdiplusStartupInput, SmoothingModeAntiAlias, UnitPixel,
 };
 use windows::Win32::System::Diagnostics::Debug::MessageBeep;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -41,12 +45,26 @@ const fn rgb(v: u32) -> u32 {
     (v & 0xff) << 16 | (v & 0xff00) | v >> 16
 }
 const DARK: Colors = Colors {
-    bg: rgb(0x1b1f27), field: rgb(0x262b35), border: rgb(0x454d5c), text: rgb(0xeef1f6), muted: rgb(0xa9b2c1),
-    error: rgb(0xff9a8f), accent: rgb(0x7450c8), pressed: rgb(0x5d3ea8), disabled: rgb(0x3a414e),
+    bg: rgb(0x1b1f27),
+    field: rgb(0x262b35),
+    border: rgb(0x454d5c),
+    text: rgb(0xeef1f6),
+    muted: rgb(0xa9b2c1),
+    error: rgb(0xff9a8f),
+    accent: rgb(0x7450c8),
+    pressed: rgb(0x5d3ea8),
+    disabled: rgb(0x3a414e),
 };
 const LIGHT: Colors = Colors {
-    bg: rgb(0xffffff), field: rgb(0xf5f7fa), border: rgb(0xb9c2cf), text: rgb(0x1a2130), muted: rgb(0x566174),
-    error: rgb(0xb3261e), accent: rgb(0x5f3bb3), pressed: rgb(0x4b2d92), disabled: rgb(0x9aa5b5),
+    bg: rgb(0xffffff),
+    field: rgb(0xf5f7fa),
+    border: rgb(0xb9c2cf),
+    text: rgb(0x1a2130),
+    muted: rgb(0x566174),
+    error: rgb(0xb3261e),
+    accent: rgb(0x5f3bb3),
+    pressed: rgb(0x4b2d92),
+    disabled: rgb(0x9aa5b5),
 };
 
 struct View {
@@ -68,7 +86,12 @@ impl View {
         v * self.dpi / 96
     }
     fn rect(&self, x: i32, y: i32, w: i32, h: i32) -> RECT {
-        RECT { left: self.px(x), top: self.px(y), right: self.px(x + w), bottom: self.px(y + h) }
+        RECT {
+            left: self.px(x),
+            top: self.px(y),
+            right: self.px(x + w),
+            bottom: self.px(y + h),
+        }
     }
     fn make_fonts(&mut self) {
         self.drop_fonts();
@@ -79,7 +102,9 @@ impl View {
     fn drop_fonts(&mut self) {
         for f in [self.big, self.normal, self.pin] {
             if !f.is_invalid() {
-                unsafe { let _ = DeleteObject(f.into()); }
+                unsafe {
+                    let _ = DeleteObject(f.into());
+                }
             }
         }
     }
@@ -99,7 +124,22 @@ impl Drop for View {
 
 fn font(height: i32, weight: i32) -> HFONT {
     unsafe {
-        CreateFontW(-height, 0, 0, 0, weight, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, 0, w!("Segoe UI"))
+        CreateFontW(
+            -height,
+            0,
+            0,
+            0,
+            weight,
+            0,
+            0,
+            0,
+            DEFAULT_CHARSET,
+            OUT_DEFAULT_PRECIS,
+            CLIP_DEFAULT_PRECIS,
+            CLEARTYPE_QUALITY,
+            0,
+            w!("Segoe UI"),
+        )
     }
 }
 
@@ -116,7 +156,14 @@ pub struct Prompt {
 
 impl Prompt {
     /// Without `exe_path` it shows the Lock.IT icon.
-    pub fn open(heading: &str, title: &str, exe_path: Option<&str>, message: &str, action: &'static str, dark: bool) -> Option<Self> {
+    pub fn open(
+        heading: &str,
+        title: &str,
+        exe_path: Option<&str>,
+        message: &str,
+        action: &'static str,
+        dark: bool,
+    ) -> Option<Self> {
         unsafe {
             let inst: HINSTANCE = GetModuleHandleW(None).ok()?.into();
             let class_name = crate::config::instance_name("LockITPrompt");
@@ -137,7 +184,10 @@ impl Prompt {
             let monitor = MonitorFromPoint(cursor, MONITOR_DEFAULTTOPRIMARY);
             let (mut dx, mut dy) = (96, 96);
             let _ = GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut dx, &mut dy);
-            let mut mi = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+            let mut mi = MONITORINFO {
+                cbSize: size_of::<MONITORINFO>() as u32,
+                ..Default::default()
+            };
             let _ = GetMonitorInfoW(monitor, &mut mi);
 
             let colors = if dark { DARK } else { LIGHT };
@@ -148,7 +198,9 @@ impl Prompt {
                 error: false,
                 colors,
                 dpi: dx as i32,
-                icon: crate::win::exe_hicon(exe_path.unwrap_or(&crate::win::own_exe().to_string_lossy())),
+                icon: crate::win::exe_hicon(
+                    exe_path.unwrap_or(&crate::win::own_exe().to_string_lossy()),
+                ),
                 field_brush: CreateSolidBrush(COLORREF(colors.field)),
                 big: HFONT::default(),
                 normal: HFONT::default(),
@@ -163,21 +215,65 @@ impl Prompt {
             let (w, h) = (r.right - r.left, r.bottom - r.top);
             let a = mi.rcWork;
             let hwnd = CreateWindowExW(
-                WS_EX_TOPMOST, &class_name, &HSTRING::from(title), style,
-                (a.left + a.right - w) / 2, (a.top + a.bottom - h) / 2, w, h, None, None, Some(inst), None,
+                WS_EX_TOPMOST,
+                &class_name,
+                &HSTRING::from(title),
+                style,
+                (a.left + a.right - w) / 2,
+                (a.top + a.bottom - h) / 2,
+                w,
+                h,
+                None,
+                None,
+                Some(inst),
+                None,
             )
             .ok()?;
             let on: i32 = dark as i32;
-            let _ = DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &on as *const _ as *const _, 4);
-            let _ = DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &DWMWCP_ROUND as *const _ as *const _, 4);
-            let edit_style = WS_CHILD | WS_VISIBLE | WS_TABSTOP | WINDOW_STYLE((ES_PASSWORD | ES_CENTER | ES_NUMBER) as u32);
+            let _ = DwmSetWindowAttribute(
+                hwnd,
+                DWMWA_USE_IMMERSIVE_DARK_MODE,
+                &on as *const _ as *const _,
+                4,
+            );
+            let _ = DwmSetWindowAttribute(
+                hwnd,
+                DWMWA_WINDOW_CORNER_PREFERENCE,
+                &DWMWCP_ROUND as *const _ as *const _,
+                4,
+            );
+            let edit_style = WS_CHILD
+                | WS_VISIBLE
+                | WS_TABSTOP
+                | WINDOW_STYLE((ES_PASSWORD | ES_CENTER | ES_NUMBER) as u32);
             let edit = CreateWindowExW(
-                WINDOW_EX_STYLE(0), w!("EDIT"), w!(""), edit_style, 0, 0, 0, 0, Some(hwnd), Some(HMENU(ID_EDIT as *mut _)), Some(inst), None,
+                WINDOW_EX_STYLE(0),
+                w!("EDIT"),
+                w!(""),
+                edit_style,
+                0,
+                0,
+                0,
+                0,
+                Some(hwnd),
+                Some(HMENU(ID_EDIT as *mut _)),
+                Some(inst),
+                None,
             )
             .ok()?;
             let button = CreateWindowExW(
-                WINDOW_EX_STYLE(0), w!("BUTTON"), &HSTRING::from(action), WS_CHILD | WS_VISIBLE | WS_TABSTOP | WINDOW_STYLE(BS_OWNERDRAW as u32),
-                0, 0, 0, 0, Some(hwnd), Some(HMENU(ID_OK as *mut _)), Some(inst), None,
+                WINDOW_EX_STYLE(0),
+                w!("BUTTON"),
+                &HSTRING::from(action),
+                WS_CHILD | WS_VISIBLE | WS_TABSTOP | WINDOW_STYLE(BS_OWNERDRAW as u32),
+                0,
+                0,
+                0,
+                0,
+                Some(hwnd),
+                Some(HMENU(ID_OK as *mut _)),
+                Some(inst),
+                None,
             )
             .ok()?;
             SendMessageW(edit, EM_LIMITTEXT, Some(WPARAM(12)), None);
@@ -196,9 +292,18 @@ impl Prompt {
             if !SetForegroundWindow(self.hwnd).as_bool() || GetForegroundWindow() != self.hwnd {
                 let key = |flags| INPUT {
                     r#type: INPUT_KEYBOARD,
-                    Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: VIRTUAL_KEY(0xE8), dwFlags: flags, ..Default::default() } },
+                    Anonymous: INPUT_0 {
+                        ki: KEYBDINPUT {
+                            wVk: VIRTUAL_KEY(0xE8),
+                            dwFlags: flags,
+                            ..Default::default()
+                        },
+                    },
                 };
-                SendInput(&[key(KEYBD_EVENT_FLAGS(0)), key(KEYEVENTF_KEYUP)], size_of::<INPUT>() as i32);
+                SendInput(
+                    &[key(KEYBD_EVENT_FLAGS(0)), key(KEYEVENTF_KEYUP)],
+                    size_of::<INPUT>() as i32,
+                );
                 let _ = SetForegroundWindow(self.hwnd);
             }
             let _ = SetFocus(Some(self.edit));
@@ -208,7 +313,9 @@ impl Prompt {
     pub fn take_text(&self) -> String {
         let mut buf = [0u16; 32];
         let n = unsafe { GetWindowTextW(self.edit, &mut buf) } as usize;
-        unsafe { let _ = SetWindowTextW(self.edit, w!("")); }
+        unsafe {
+            let _ = SetWindowTextW(self.edit, w!(""));
+        }
         String::from_utf16_lossy(&buf[..n])
     }
 
@@ -219,7 +326,9 @@ impl Prompt {
                 v.error = error;
             }
         });
-        unsafe { let _ = InvalidateRect(Some(self.hwnd), None, true); }
+        unsafe {
+            let _ = InvalidateRect(Some(self.hwnd), None, true);
+        }
     }
 
     /// Returns true if that was a change.
@@ -238,7 +347,9 @@ impl Prompt {
     }
 
     pub fn refuse_close(&self) {
-        unsafe { let _ = MessageBeep(MB_ICONWARNING); }
+        unsafe {
+            let _ = MessageBeep(MB_ICONWARNING);
+        }
         self.set_message("Enter the app lock PIN to open this app.", false);
         self.focus();
     }
@@ -251,7 +362,9 @@ impl Prompt {
 
 impl Drop for Prompt {
     fn drop(&mut self) {
-        unsafe { let _ = DestroyWindow(self.hwnd); }
+        unsafe {
+            let _ = DestroyWindow(self.hwnd);
+        }
         VIEW.with(|v| v.borrow_mut().take());
     }
 }
@@ -261,13 +374,27 @@ fn with_view<T>(f: impl FnOnce(&View) -> T) -> Option<T> {
 }
 
 fn layout(hwnd: HWND) {
-    let Some((field, button, pin)) = with_view(|v| (v.rect(44, 176, W - 88, 26), v.rect(32, 224, W - 64, 38), v.pin)) else {
+    let Some((field, button, pin)) = with_view(|v| {
+        (
+            v.rect(44, 176, W - 88, 26),
+            v.rect(32, 224, W - 64, 38),
+            v.pin,
+        )
+    }) else {
         return;
     };
     unsafe {
         for (id, r) in [(ID_EDIT, field), (ID_OK, button)] {
             if let Ok(c) = GetDlgItem(Some(hwnd), id as i32) {
-                let _ = SetWindowPos(c, None, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE);
+                let _ = SetWindowPos(
+                    c,
+                    None,
+                    r.left,
+                    r.top,
+                    r.right - r.left,
+                    r.bottom - r.top,
+                    SWP_NOZORDER | SWP_NOACTIVATE,
+                );
                 if id == ID_EDIT {
                     SendMessageW(c, WM_SETFONT, Some(WPARAM(pin.0 as usize)), Some(LPARAM(1)));
                 }
@@ -283,7 +410,10 @@ unsafe fn fill(dc: HDC, r: RECT, color: u32, border: u32, radius: i32) {
     let argb = |c: u32| 0xff00_0000 | rgb(c);
     unsafe {
         START.call_once(|| {
-            let input = GdiplusStartupInput { GdiplusVersion: 1, ..Default::default() };
+            let input = GdiplusStartupInput {
+                GdiplusVersion: 1,
+                ..Default::default()
+            };
             GdiplusStartup(&mut 0, &input, std::ptr::null_mut());
         });
         let (mut g, mut path) = (std::ptr::null_mut(), std::ptr::null_mut());
@@ -326,12 +456,46 @@ unsafe fn paint(v: &View, dc: HDC, client: RECT) {
         let _ = DeleteObject(bg.into());
         if let Some(icon) = v.icon {
             let s = v.px(40);
-            let _ = DrawIconEx(dc, (client.right - s) / 2, v.px(22), icon, s, s, 0, None, DI_NORMAL);
+            let _ = DrawIconEx(
+                dc,
+                (client.right - s) / 2,
+                v.px(22),
+                icon,
+                s,
+                s,
+                0,
+                None,
+                DI_NORMAL,
+            );
         }
-        text(dc, &v.heading, v.rect(24, 72, W - 48, 32), v.big, v.colors.text, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
-        let color = if v.error { v.colors.error } else { v.colors.muted };
-        text(dc, &v.message, v.rect(24, 108, W - 48, 44), v.normal, color, DT_WORDBREAK);
-        fill(dc, v.rect(32, 166, W - 64, 44), v.colors.field, v.colors.border, v.px(18));
+        text(
+            dc,
+            &v.heading,
+            v.rect(24, 72, W - 48, 32),
+            v.big,
+            v.colors.text,
+            DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS,
+        );
+        let color = if v.error {
+            v.colors.error
+        } else {
+            v.colors.muted
+        };
+        text(
+            dc,
+            &v.message,
+            v.rect(24, 108, W - 48, 44),
+            v.normal,
+            color,
+            DT_WORDBREAK,
+        );
+        fill(
+            dc,
+            v.rect(32, 166, W - 64, 44),
+            v.colors.field,
+            v.colors.border,
+            v.px(18),
+        );
     }
 }
 
@@ -372,7 +536,14 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                         v.colors.accent
                     };
                     fill(d.hDC, d.rcItem, c, c, v.px(19));
-                    text(d.hDC, v.action, d.rcItem, v.normal, rgb(0xffffff), DT_SINGLELINE | DT_VCENTER);
+                    text(
+                        d.hDC,
+                        v.action,
+                        d.rcItem,
+                        v.normal,
+                        rgb(0xffffff),
+                        DT_SINGLELINE | DT_VCENTER,
+                    );
                 });
                 return LRESULT(1);
             }
@@ -386,7 +557,15 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                     }
                 });
                 let r = &*(lp.0 as *const RECT);
-                let _ = SetWindowPos(hwnd, None, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE);
+                let _ = SetWindowPos(
+                    hwnd,
+                    None,
+                    r.left,
+                    r.top,
+                    r.right - r.left,
+                    r.bottom - r.top,
+                    SWP_NOZORDER | SWP_NOACTIVATE,
+                );
                 layout(hwnd);
                 return LRESULT(0);
             }

@@ -1,54 +1,75 @@
-# Lock.IT v2.2
+<p align="center"><img src="assets/lockit_icon.png" width="128" alt="Lock.IT icon"></p>
 
-Locks the windows of chosen Windows apps behind a PIN, and opens them while your phone or another trusted Bluetooth device is nearby.
+# Lock.IT
 
-Based on [Window Guard](https://github.com/gexos/window-guard) by Giorgos Xanthopoulos (gexos). On first run it imports `%APPDATA%\WindowGuard\config.json`; its own settings are in `%APPDATA%\Lock.IT`.
+[![CI](https://github.com/suyeals/Lock.IT/actions/workflows/ci.yml/badge.svg)](https://github.com/suyeals/Lock.IT/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-## How locking works
+Lock.IT puts a PIN on the Windows apps you choose. Keep your phone nearby and they open without it; walk away and they lock.
+
+## Features
+
+- Lock any desktop or Store app behind a PIN
+- Unlock automatically while a trusted Bluetooth device is nearby
+- Hide what notifications say while their app is locked: "You got a notification from WhatsApp"
+- Lock everything at once with Ctrl+Shift+L
+- Use a second PIN to protect Lock.IT itself
+- One small program file, with no installer, account or network access
+
+Lock.IT is a privacy tool, not a security boundary. Someone who can end the program or edit its files can get past it. To secure the whole PC, press Windows+L.
+
+## Install
+
+Download `Lock.IT.exe` from [Releases](https://github.com/suyeals/Lock.IT/releases) and run it. It needs 64-bit Windows 10 or 11. The file isn't code-signed, so SmartScreen may ask you to confirm the first time.
+
+The [user guide](LockIT_Help.html) is also in the app, under **Help and about**.
+
+## When apps lock
 
 | Situation | Protected apps |
 | --- | --- |
 | No trusted device nearby | Need the app lock PIN. Each unlock lasts until that app closes. |
 | Any trusted device nearby | Open without the PIN. |
-| Last trusted device gone for 15 or 30 seconds, or 1, 2 or 5 minutes (default 30 seconds) | All lock, and reopen when one returns. |
-| Lock, Lock all or Ctrl+Shift+L | Need the PIN per app, whatever is nearby. Survives restarts. |
+| Last trusted device gone for the chosen time (15 seconds to 5 minutes, 30 seconds by default) | All lock, and reopen when a device returns. |
+| Lock, Lock all or Ctrl+Shift+L | Need the PIN, whatever is nearby, even after a restart. |
 
-"Nearby" means connected in Windows, or answering a direct check. Idle phones drop the connection but still answer. A phone that Windows pairs twice, as a classic and a Low Energy device, counts as one device.
+A device is nearby when Windows is connected to it or when it answers a direct check. Phones drop idle connections to save power but still answer.
 
-A second, separate Lock.IT PIN opens the main window and is needed to exit from the tray.
+## Build from source
 
-This is a privacy tool, not a security boundary: anyone who can end the program or edit its configuration can get past it.
-
-## Build
-
-Needs Rust and the Visual Studio C++ build tools.
+Install [Rust](https://rustup.rs) and the Visual Studio C++ build tools, then run:
 
 ```powershell
 cargo build --release
 ```
 
-The result is a single file, `target\release\LockIT.exe`, distributed as `Lock.IT.exe`. If linking fails with `LNK1104`, the folder path is too long; set `CARGO_TARGET_DIR` to a short path.
+The program is `target\release\LockIT.exe`. If linking fails with `LNK1104`, the folder path is too long; set `CARGO_TARGET_DIR` to a short one.
 
-## Test
+## Tests
 
 ```powershell
 cargo test
-cargo build --bin LockIT --example dummy_app
+cargo build --bin LockIT --examples
 python tests/e2e.py target
 ```
 
-The end-to-end test opens small windows for under a minute. It uses its own configuration and simulated Bluetooth devices, and can run beside an installed copy. `cargo run --example bt_probe` lists the real paired devices, and `cargo run --example bt_probe -- <name>` also shows whether one answers while idle.
+The end-to-end tests drive real windows for about half a minute, with their own settings and simulated Bluetooth devices. They can run beside an installed copy.
 
-## Code
+To see how Windows reports your real paired devices, run `cargo run --example bt_probe`. Add `-- <name>` to check whether one answers while idle.
 
-- `policy.rs`: the rules for when an app may be open
-- `engine.rs`: monitoring, tray, shortcut, commands
-- `prompt.rs`: the PIN window
-- `bluetooth.rs`: paired devices, and which trusted ones are nearby
-- `win.rs`: processes, windows, startup entry
-- `ui.rs`: the main window
-- `config.rs`: settings file and PIN hash
+## Source layout
 
-Problems and suggestions: [Issues](https://github.com/suyeals/Lock.IT/issues). Downloads: [Releases](https://github.com/suyeals/Lock.IT/releases).
+| File | Purpose |
+| --- | --- |
+| `src/policy.rs` | Rules for when an app may be open |
+| `src/engine.rs` | Monitoring, tray icon, shortcut and commands |
+| `src/notify.rs` | Hides notification content of locked apps |
+| `src/bluetooth.rs` | Paired devices, and which trusted ones are nearby |
+| `src/prompt.rs` | PIN window |
+| `src/ui.rs` | Main window |
+| `src/win.rs` | Processes, windows, Start menu and startup entry |
+| `src/config.rs` | Settings file and PIN hashes |
 
-MIT License. See [LICENSE](LICENSE).
+## Credits and license
+
+Lock.IT is based on [Window Guard](https://github.com/gexos/window-guard) by Giorgos Xanthopoulos (gexos), and imports its settings on first run. Released under the [MIT License](LICENSE).

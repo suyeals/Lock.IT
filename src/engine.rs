@@ -3,13 +3,14 @@
 
 use crate::bluetooth::{self, Device, Presence, Tracker};
 use crate::config::{self, App, Config, PinRecord, Settings, Theme, TrustedDevice};
+use crate::notify;
 use crate::policy::{Access, Policy};
 use crate::prompt::Prompt;
 use crate::win;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicIsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::{Duration, Instant};
@@ -54,13 +55,24 @@ pub enum PinKind {
 }
 
 pub enum Command {
-    Add { name: String, path: String },
+    Add {
+        name: String,
+        path: String,
+    },
     Remove(String),
     Lock(String),
     LockAll,
     Unlock(String),
-    SetPin { kind: PinKind, current: String, new: String },
-    Trust { address: String, name: String, pin: String },
+    SetPin {
+        kind: PinKind,
+        current: String,
+        new: String,
+    },
+    Trust {
+        address: String,
+        name: String,
+        pin: String,
+    },
     Untrust(String),
     Settings(Settings),
     Startup(bool),
@@ -112,6 +124,8 @@ pub struct Shared {
     /// The main window, once it exists.
     pub main: AtomicIsize,
     pub ctx: OnceLock<eframe::egui::Context>,
+    /// Windows doesn't let Lock.IT read notifications.
+    pub notifications_denied: AtomicBool,
     show_requested: Mutex<bool>,
     show_signal: Condvar,
 }
@@ -131,7 +145,9 @@ impl Shared {
     fn post(&self, msg: u32) {
         let h = self.engine.load(Ordering::Acquire);
         if h != 0 {
-            unsafe { let _ = PostMessageW(Some(win::hwnd(h)), msg, WPARAM(0), LPARAM(0)); }
+            unsafe {
+                let _ = PostMessageW(Some(win::hwnd(h)), msg, WPARAM(0), LPARAM(0));
+            }
         }
     }
 
@@ -160,7 +176,14 @@ impl Shared {
         if h != 0 {
             unsafe {
                 let h = win::hwnd(h);
-                let _ = ShowWindowAsync(h, if IsIconic(h).as_bool() { SW_RESTORE } else { SW_SHOW });
+                let _ = ShowWindowAsync(
+                    h,
+                    if IsIconic(h).as_bool() {
+                        SW_RESTORE
+                    } else {
+                        SW_SHOW
+                    },
+                );
                 let _ = SetForegroundWindow(h);
             }
         }
@@ -207,12 +230,22 @@ pub fn push(event: Event) {
     });
 }
 
+/// The icon that build.rs embeds.
+const ICON_ID: usize = 1;
+
 pub fn app_icon(size: i32) -> HICON {
     unsafe {
         let inst = GetModuleHandleW(None).unwrap_or_default();
-        LoadImageW(Some(inst.into()), PCWSTR(1 as *const u16), IMAGE_ICON, size, size, LR_SHARED)
-            .map(|h| HICON(h.0))
-            .unwrap_or_default()
+        LoadImageW(
+            Some(inst.into()),
+            PCWSTR(ICON_ID as *const u16),
+            IMAGE_ICON,
+            size,
+            size,
+            LR_SHARED,
+        )
+        .map(|h| HICON(h.0))
+        .unwrap_or_default()
     }
 }
 
@@ -243,7 +276,10 @@ impl Limiter {
             return Err(too_many(COOLDOWN.as_secs()));
         }
         let left = FAILED_LIMIT - self.failed;
-        Err(format!("Incorrect PIN. {left} {} left.", if left == 1 { "try" } else { "tries" }))
+        Err(format!(
+            "Incorrect PIN. {left} {} left.",
+            if left == 1 { "try" } else { "tries" }
+        ))
     }
 }
 
@@ -254,7 +290,10 @@ fn too_many(seconds: u64) -> String {
 #[derive(Clone, PartialEq)]
 enum Target {
     /// `requested`: opened from the main window, not because a window was hidden.
-    App { id: String, requested: bool },
+    App {
+        id: String,
+        requested: bool,
+    },
     ShowMain,
     Exit,
 }
@@ -308,7 +347,11 @@ pub fn start(shared: Arc<Shared>) {
         })
         .expect("start guard thread");
     let _ = rx.recv();
-    std::thread::Builder::new().name("bluetooth".into()).spawn(move || watch_devices(shared)).expect("start Bluetooth thread");
+    notify::start(shared.clone());
+    std::thread::Builder::new()
+        .name("bluetooth".into())
+        .spawn(move || watch_devices(shared))
+        .expect("start Bluetooth thread");
 }
 
 fn query_devices() -> Result<Vec<Device>, String> {
@@ -331,14 +374,22 @@ fn query_devices() -> Result<Vec<Device>, String> {
         };
         return Ok(text.lines().filter_map(parse).collect());
     }
-    bluetooth::paired_devices().map_err(|e| if e.message().is_empty() { e.to_string() } else { e.message() })
+    bluetooth::paired_devices().map_err(|e| {
+        if e.message().is_empty() {
+            e.to_string()
+        } else {
+            e.message()
+        }
+    })
 }
 
 fn device_answers(device: &Device) -> bool {
     #[cfg(debug_assertions)]
     if let Some(file) = std::env::var_os("LOCKIT_FAKE_DEVICES") {
         let text = std::fs::read_to_string(file).unwrap_or_default();
-        return text.lines().any(|l| l.starts_with(device.address()) && l.ends_with(" idle"));
+        return text
+            .lines()
+            .any(|l| l.starts_with(device.address()) && l.ends_with(" idle"));
     }
     bluetooth::answers(device)
 }
@@ -353,7 +404,11 @@ fn watch_devices(shared: Arc<Shared>) {
     loop {
         let snap = shared.snapshot();
         let grace = Duration::from_secs(snap.settings.away_seconds.into());
-        let trusted: Vec<&str> = snap.trusted.iter().map(|(t, _)| t.address.as_str()).collect();
+        let trusted: Vec<&str> = snap
+            .trusted
+            .iter()
+            .map(|(t, _)| t.address.as_str())
+            .collect();
         tracker.keep(&trusted);
         for (address, yes, at) in rx.try_iter() {
             tracker.answered(&address, yes, at, grace);
@@ -378,17 +433,30 @@ fn watch_devices(shared: Arc<Shared>) {
                         let yes = device_answers(&d);
                         let _ = tx.send((address, yes, Instant::now()));
                     };
-                    std::thread::Builder::new().name(ASK_THREAD.into()).spawn(ask).is_ok()
+                    std::thread::Builder::new()
+                        .name(ASK_THREAD.into())
+                        .spawn(ask)
+                        .is_ok()
                 });
                 if !asked {
                     tracker.answered(address, false, now, grace);
                 }
             }
         }
-        let presence = trusted.iter().map(|a| ((*a).to_owned(), tracker.state(a, now, grace))).collect();
+        let presence = trusted
+            .iter()
+            .map(|a| ((*a).to_owned(), tracker.state(a, now, grace)))
+            .collect();
         let update = match (&last, problem) {
-            (Some(l), Some(_)) if failures < DEVICE_FAILURES => DeviceUpdate { presence, ..l.clone() },
-            (_, error) => DeviceUpdate { paired, error, presence },
+            (Some(l), Some(_)) if failures < DEVICE_FAILURES => DeviceUpdate {
+                presence,
+                ..l.clone()
+            },
+            (_, error) => DeviceUpdate {
+                paired,
+                error,
+                presence,
+            },
         };
         if last.as_ref() != Some(&update) {
             *shared.devices.lock().unwrap() = Some(update.clone());
@@ -413,9 +481,25 @@ fn run(shared: Arc<Shared>, ready: Sender<()>) {
         RegisterClassExW(&class);
         // Never shown. A normal window, because message-only ones don't hear
         // that Explorer restarted.
-        let hwnd = CreateWindowExW(WS_EX_TOOLWINDOW, &class_name, w!("Lock.IT"), WS_POPUP, 0, 0, 0, 0, None, None, Some(inst), None)
-            .expect("create guard window");
-        TASKBAR_CREATED.store(RegisterWindowMessageW(w!("TaskbarCreated")) as isize, Ordering::Relaxed);
+        let hwnd = CreateWindowExW(
+            WS_EX_TOOLWINDOW,
+            &class_name,
+            w!("Lock.IT"),
+            WS_POPUP,
+            0,
+            0,
+            0,
+            0,
+            None,
+            None,
+            Some(inst),
+            None,
+        )
+        .expect("create guard window");
+        TASKBAR_CREATED.store(
+            RegisterWindowMessageW(w!("TaskbarCreated")) as isize,
+            Ordering::Relaxed,
+        );
 
         let dir = config::dir();
         let cfg = Config::load(&dir);
@@ -430,8 +514,14 @@ fn run(shared: Arc<Shared>, ready: Sender<()>) {
             blocked: BTreeSet::new(),
             queue: VecDeque::new(),
             current: None,
-            limiter: Limiter { failed: 0, until: None },
-            app_limiter: Limiter { failed: 0, until: None },
+            limiter: Limiter {
+                failed: 0,
+                until: None,
+            },
+            app_limiter: Limiter {
+                failed: 0,
+                until: None,
+            },
             devices: DeviceUpdate::default(),
             started: Instant::now(),
             hotkey_failed: false,
@@ -454,7 +544,11 @@ fn run(shared: Arc<Shared>, ready: Sender<()>) {
 
         let mut msg = MSG::default();
         while GetMessageW(&mut msg, None, 0, 0).0 > 0 {
-            let prompt = ENGINE.with(|e| e.borrow().as_ref().and_then(|e| e.current.as_ref().map(|c| c.prompt.hwnd)));
+            let prompt = ENGINE.with(|e| {
+                e.borrow()
+                    .as_ref()
+                    .and_then(|e| e.current.as_ref().map(|c| c.prompt.hwnd))
+            });
             if prompt.is_some_and(|p| Prompt::dialog_message(p, &msg)) {
                 continue;
             }
@@ -481,7 +575,9 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             WM_RBUTTONUP => tray_menu(hwnd),
             _ => {}
         },
-        m if m != 0 && m == TASKBAR_CREATED.load(Ordering::Relaxed) as u32 => push(Event::TaskbarCreated),
+        m if m != 0 && m == TASKBAR_CREATED.load(Ordering::Relaxed) as u32 => {
+            push(Event::TaskbarCreated)
+        }
         _ => return unsafe { DefWindowProcW(hwnd, msg, wp, lp) },
     }
     LRESULT(0)
@@ -498,7 +594,15 @@ fn tray_menu(hwnd: HWND) {
         let mut p = POINT::default();
         let _ = GetCursorPos(&mut p);
         let _ = SetForegroundWindow(hwnd); // or the menu won't close on an outside click
-        let choice = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON, p.x, p.y, None, hwnd, None);
+        let choice = TrackPopupMenu(
+            menu,
+            TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON,
+            p.x,
+            p.y,
+            None,
+            hwnd,
+            None,
+        );
         let _ = DestroyMenu(menu);
         match choice.0 {
             1 => push(Event::ShowMain),
@@ -546,7 +650,9 @@ impl Engine {
             Event::PromptClose => {
                 if let Some(c) = &self.current {
                     match &c.target {
-                        Target::App { id, requested } if !requested || self.has_hidden(id) => c.prompt.refuse_close(),
+                        Target::App { id, requested } if !requested || self.has_hidden(id) => {
+                            c.prompt.refuse_close()
+                        }
                         _ => self.close_prompt(),
                     }
                 }
@@ -626,15 +732,29 @@ impl Engine {
                 let Some(device) = self.devices.paired.iter().find(|d| d.has(&address)) else {
                     return Err("That device is no longer paired with this PC.".into());
                 };
-                if !self.cfg.trusted_devices.iter().any(|t| device.has(&t.address)) {
-                    self.cfg.trusted_devices.push(TrustedDevice { address, name: name.clone() });
+                if !self
+                    .cfg
+                    .trusted_devices
+                    .iter()
+                    .any(|t| device.has(&t.address))
+                {
+                    self.cfg.trusted_devices.push(TrustedDevice {
+                        address,
+                        name: name.clone(),
+                    });
                 }
                 self.save()?;
                 self.note(&format!("{name}: trusted"));
                 Ok(format!("{name} is now trusted."))
             }
             Command::Untrust(address) => {
-                let name = self.cfg.trusted_devices.iter().find(|d| d.address == address).map(|d| d.name.clone()).unwrap_or_default();
+                let name = self
+                    .cfg
+                    .trusted_devices
+                    .iter()
+                    .find(|d| d.address == address)
+                    .map(|d| d.name.clone())
+                    .unwrap_or_default();
                 self.cfg.trusted_devices.retain(|d| d.address != address);
                 self.save()?;
                 self.noted.remove(&address);
@@ -656,24 +776,40 @@ impl Engine {
                 self.startup = win::startup_state() == Some(true);
                 self.cfg.start_with_windows = on;
                 self.save()?;
-                Ok(if on { "Lock.IT will start with Windows." } else { "Lock.IT won't start with Windows." }.into())
+                Ok(if on {
+                    "Lock.IT will start with Windows."
+                } else {
+                    "Lock.IT won't start with Windows."
+                }
+                .into())
             }
             Command::Exit => self.exit(),
         }
     }
 
     fn name(&self, id: &str) -> Result<String, String> {
-        let app = self.cfg.protected_apps.iter().find(|a| a.id == id).ok_or("That app is no longer in the list.")?;
+        let app = self
+            .cfg
+            .protected_apps
+            .iter()
+            .find(|a| a.id == id)
+            .ok_or("That app is no longer in the list.")?;
         Ok(config::display_name(&app.name).to_owned())
     }
 
     fn need_pin(&self) -> Result<(), String> {
-        if self.cfg.pin.is_some() { Ok(()) } else { Err("Set a PIN first.".into()) }
+        if self.cfg.pin.is_some() {
+            Ok(())
+        } else {
+            Err("Set a PIN first.".into())
+        }
     }
 
     fn save(&mut self) -> Result<(), String> {
         self.cfg.pin_required = self.policy.pin_required().cloned().collect();
-        self.cfg.save(&self.dir).map_err(|e| format!("Could not save the configuration: {e}"))
+        self.cfg
+            .save(&self.dir)
+            .map_err(|e| format!("Could not save the configuration: {e}"))
     }
 
     fn add(&mut self, name: String, path: String) -> Reply {
@@ -686,13 +822,25 @@ impl Engine {
         }
         // Everything opened from the desktop is Explorer's child, taskbar included.
         if name.eq_ignore_ascii_case("explorer.exe") {
-            return Err("Windows Explorer runs the desktop and taskbar, so it can't be locked.".into());
+            return Err(
+                "Windows Explorer runs the desktop and taskbar, so it can't be locked.".into(),
+            );
         }
-        if self.cfg.protected_apps.iter().any(|a| !a.path.is_empty() && win::normalize(&a.path) == key) {
+        if self
+            .cfg
+            .protected_apps
+            .iter()
+            .any(|a| !a.path.is_empty() && win::normalize(&a.path) == key)
+        {
             return Err("That app is already protected.".into());
         }
         let shown = config::display_name(&name).to_owned();
-        self.cfg.protected_apps.push(App { id: config::new_id(), name, path, relock_on_close: true });
+        self.cfg.protected_apps.push(App {
+            id: config::new_id(),
+            name,
+            path,
+            relock_on_close: true,
+        });
         self.save()?;
         self.tick();
         Ok(format!("{shown} is now protected."))
@@ -720,8 +868,14 @@ impl Engine {
         for app in self.cfg.protected_apps.clone() {
             let now = win::target_pids(&app, &procs);
             let before = self.running.insert(app.id.clone(), now.clone());
-            if now.is_empty() && before.is_some_and(|b| !b.is_empty()) && self.policy.app_closed(&app.id) {
-                self.status = format!("{} closed and is locked again.", config::display_name(&app.name));
+            if now.is_empty()
+                && before.is_some_and(|b| !b.is_empty())
+                && self.policy.app_closed(&app.id)
+            {
+                self.status = format!(
+                    "{} closed and is locked again.",
+                    config::display_name(&app.name)
+                );
             }
             let hidden = self.hidden.entry(app.id.clone()).or_default();
             hidden.retain(|&h| win::is_window(h));
@@ -743,10 +897,14 @@ impl Engine {
         }
         self.save_hidden();
         // The app closed its windows itself, so there is nothing left to unlock.
-        if self.current.as_ref().is_some_and(|c| matches!(&c.target, Target::App { id, requested: false } if !self.has_hidden(id))) {
+        if self.current.as_ref().is_some_and(
+            |c| matches!(&c.target, Target::App { id, requested: false } if !self.has_hidden(id)),
+        ) {
             self.close_prompt();
         }
-        let may_answer = !self.cfg.trusted_devices.is_empty() && !self.policy.device_present() && self.started.elapsed() < DEVICE_STARTUP_WAIT;
+        let may_answer = !self.cfg.trusted_devices.is_empty()
+            && !self.policy.device_present()
+            && self.started.elapsed() < DEVICE_STARTUP_WAIT;
         if !may_answer {
             self.next_prompt();
         }
@@ -756,7 +914,10 @@ impl Engine {
     /// update or a move, and replaces the slower one of version 1.0.
     fn check_startup(&mut self) {
         let mut state = win::startup_state();
-        if state.is_none() && self.cfg.start_with_windows && std::env::var_os("LOCKIT_CONFIG_DIR").is_none() {
+        if state.is_none()
+            && self.cfg.start_with_windows
+            && std::env::var_os("LOCKIT_CONFIG_DIR").is_none()
+        {
             if let Err(e) = win::set_startup(true) {
                 self.status = e;
             }
@@ -767,7 +928,8 @@ impl Engine {
 
     /// Opens the main window or exits, after the Lock.IT PIN if there is one.
     fn gate(&mut self, target: Target) {
-        if self.cfg.app_pin.is_none() || (target == Target::ShowMain && self.shared.main_visible()) {
+        if self.cfg.app_pin.is_none() || (target == Target::ShowMain && self.shared.main_visible())
+        {
             return self.pass(target);
         }
         if let Some(c) = &self.current {
@@ -775,13 +937,21 @@ impl Engine {
                 return c.prompt.focus();
             }
             // Its turn comes back once this one is answered or closed.
-            if let Target::App { id, requested: false } = &c.target {
+            if let Target::App {
+                id,
+                requested: false,
+            } = &c.target
+            {
                 self.queue.push_front(id.clone());
             }
         }
         self.current = None; // before opening another: there is one prompt at a time
         let (heading, message, action) = match target {
-            Target::Exit => ("Exit Lock.IT", "Enter the Lock.IT PIN to stop protection.", "Exit"),
+            Target::Exit => (
+                "Exit Lock.IT",
+                "Enter the Lock.IT PIN to stop protection.",
+                "Exit",
+            ),
             _ => ("Open Lock.IT", "Enter the Lock.IT PIN.", "Open"),
         };
         let dark = is_dark(self.cfg.settings.theme);
@@ -804,7 +974,9 @@ impl Engine {
 
     fn next_prompt(&mut self) {
         while self.current.is_none() {
-            let Some(id) = self.queue.pop_front() else { return };
+            let Some(id) = self.queue.pop_front() else {
+                return;
+            };
             if self.has_hidden(&id) && !self.policy.access(&id).is_open() {
                 self.open_app_prompt(id, false);
             }
@@ -812,7 +984,9 @@ impl Engine {
     }
 
     fn open_app_prompt(&mut self, id: String, requested: bool) {
-        let Some(app) = self.cfg.protected_apps.iter().find(|a| a.id == id) else { return };
+        let Some(app) = self.cfg.protected_apps.iter().find(|a| a.id == id) else {
+            return;
+        };
         let message = if self.policy.device_present() {
             "Locked by hand. Enter the PIN, even with your trusted device connected."
         } else {
@@ -821,16 +995,28 @@ impl Engine {
         let dark = is_dark(self.cfg.settings.theme);
         if let Some(prompt) = {
             let name = config::display_name(&app.name);
-            Prompt::open(&format!("{name} is locked"), &format!("Lock.IT - {name}"), Some(&app.path), message, "Unlock", dark)
+            Prompt::open(
+                &format!("{name} is locked"),
+                &format!("Lock.IT - {name}"),
+                Some(&app.path),
+                message,
+                "Unlock",
+                dark,
+            )
         } {
-            self.current = Some(Current { target: Target::App { id, requested }, prompt });
+            self.current = Some(Current {
+                target: Target::App { id, requested },
+                prompt,
+            });
             self.cooldown();
         }
     }
 
     fn close_prompt(&mut self) {
         self.current = None;
-        unsafe { let _ = KillTimer(Some(self.hwnd), TIMER_COOLDOWN); }
+        unsafe {
+            let _ = KillTimer(Some(self.hwnd), TIMER_COOLDOWN);
+        }
         self.next_prompt();
     }
 
@@ -866,30 +1052,40 @@ impl Engine {
             self.status = format!("{name} is unlocked until it closes.");
             self.note(&format!("{name}: unlocked with the PIN"));
         }
-        let first = self.reveal(&id, true);
+        let front = self.reveal(&id, true);
         if self.current.is_none()
-            && let Some(h) = first
+            && let Some(h) = front
         {
-            unsafe { let _ = SetForegroundWindow(win::hwnd(h)); }
+            unsafe {
+                let _ = SetForegroundWindow(win::hwnd(h));
+            }
         }
     }
 
     /// Keeps the prompt disabled and counting down while attempts are blocked.
     fn cooldown(&mut self) {
         let Some(c) = &self.current else { return };
-        let limiter = if matches!(c.target, Target::App { .. }) { &mut self.limiter } else { &mut self.app_limiter };
+        let limiter = if matches!(c.target, Target::App { .. }) {
+            &mut self.limiter
+        } else {
+            &mut self.app_limiter
+        };
         match limiter.wait_seconds() {
             Some(s) => {
                 c.prompt.set_enabled(false);
                 c.prompt.set_message(&too_many(s), true);
-                unsafe { SetTimer(Some(self.hwnd), TIMER_COOLDOWN, 250, None); }
+                unsafe {
+                    SetTimer(Some(self.hwnd), TIMER_COOLDOWN, 250, None);
+                }
             }
             None => {
                 limiter.until = None;
                 if c.prompt.set_enabled(true) {
                     c.prompt.set_message("You can try again.", false);
                 }
-                unsafe { let _ = KillTimer(Some(self.hwnd), TIMER_COOLDOWN); }
+                unsafe {
+                    let _ = KillTimer(Some(self.hwnd), TIMER_COOLDOWN);
+                }
             }
         }
     }
@@ -897,17 +1093,26 @@ impl Engine {
     /// Shows an app's windows again and drops any prompt for it.
     fn reveal(&mut self, id: &str, activate: bool) -> Option<isize> {
         let windows = self.hidden.remove(id).unwrap_or_default();
-        let first = windows.into_iter().filter(|&h| win::show(h, activate)).next_back();
+        let mut front = None;
+        for h in windows {
+            if win::show(h, activate) {
+                front = Some(h);
+            }
+        }
         self.save_hidden();
         self.queue.retain(|q| q != id);
         if self.current.as_ref().is_some_and(|c| c.is_app(id)) {
             self.close_prompt();
         }
-        first
+        front
     }
 
     fn presence(&self, t: &TrustedDevice) -> Presence {
-        self.devices.presence.get(&t.address).copied().unwrap_or_default()
+        self.devices
+            .presence
+            .get(&t.address)
+            .copied()
+            .unwrap_or_default()
     }
 
     fn note(&mut self, text: &str) {
@@ -941,7 +1146,12 @@ impl Engine {
         if let Some(name) = here {
             self.status = format!("{name} is nearby. Apps open without the PIN.");
             self.note(&format!("Apps open: {name} is nearby"));
-            let ids: Vec<String> = self.cfg.protected_apps.iter().map(|a| a.id.clone()).collect();
+            let ids: Vec<String> = self
+                .cfg
+                .protected_apps
+                .iter()
+                .map(|a| a.id.clone())
+                .collect();
             for id in ids {
                 if self.policy.access(&id).is_open() {
                     self.reveal(&id, false);
@@ -979,12 +1189,20 @@ impl Engine {
             return;
         }
         let procs = win::processes();
-        let mut left: BTreeMap<isize, u32> = list.iter().copied().filter(|&(h, pid)| win::app_pid(h) == pid).collect();
+        let mut left: BTreeMap<isize, u32> = list
+            .iter()
+            .copied()
+            .filter(|&(h, pid)| win::app_pid(h) == pid)
+            .collect();
         self.saved_hidden = list.into_iter().map(|x| x.0).collect();
         if self.cfg.pin.is_some() {
             for app in &self.cfg.protected_apps {
                 let pids = win::target_pids(app, &procs);
-                let mine: Vec<isize> = left.iter().filter(|(_, pid)| pids.contains(pid)).map(|(&h, _)| h).collect();
+                let mine: Vec<isize> = left
+                    .iter()
+                    .filter(|(_, pid)| pids.contains(pid))
+                    .map(|(&h, _)| h)
+                    .collect();
                 left.retain(|h, _| !mine.contains(h));
                 self.hidden.entry(app.id.clone()).or_default().extend(mine);
             }
@@ -1000,12 +1218,25 @@ impl Engine {
         unsafe {
             let _ = UnregisterHotKey(Some(self.hwnd), HOTKEY_ID);
             self.hotkey_failed = self.cfg.settings.enable_global_hotkey
-                && RegisterHotKey(Some(self.hwnd), HOTKEY_ID, MOD_CONTROL | MOD_SHIFT | MOD_NOREPEAT, b'L' as u32).is_err();
+                && RegisterHotKey(
+                    Some(self.hwnd),
+                    HOTKEY_ID,
+                    MOD_CONTROL | MOD_SHIFT | MOD_NOREPEAT,
+                    b'L' as u32,
+                )
+                .is_err();
         }
     }
 
     fn set_timer(&self) {
-        unsafe { SetTimer(Some(self.hwnd), TIMER_MONITOR, self.cfg.settings.monitor_ms, None); }
+        unsafe {
+            SetTimer(
+                Some(self.hwnd),
+                TIMER_MONITOR,
+                self.cfg.settings.monitor_ms,
+                None,
+            );
+        }
     }
 
     fn tray(&self, action: NOTIFY_ICON_MESSAGE) {
@@ -1021,7 +1252,9 @@ impl Engine {
         for (slot, c) in data.szTip.iter_mut().zip(HSTRING::from("Lock.IT").iter()) {
             *slot = *c;
         }
-        unsafe { let _ = Shell_NotifyIconW(action, &data); }
+        unsafe {
+            let _ = Shell_NotifyIconW(action, &data);
+        }
     }
 
     fn publish(&self) {
@@ -1071,6 +1304,7 @@ impl Engine {
         }
         self.save_hidden();
         self.tray(NIM_DELETE);
+        notify::clear();
         std::process::exit(0);
     }
 }
@@ -1084,8 +1318,13 @@ pub fn is_dark(theme: Theme) -> bool {
             let (mut v, mut n) = (1u32, 4u32);
             unsafe {
                 let _ = RegGetValueW(
-                    HKEY_CURRENT_USER, w!(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"), w!("AppsUseLightTheme"),
-                    RRF_RT_REG_DWORD, None, Some(&mut v as *mut _ as *mut _), Some(&mut n),
+                    HKEY_CURRENT_USER,
+                    w!(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"),
+                    w!("AppsUseLightTheme"),
+                    RRF_RT_REG_DWORD,
+                    None,
+                    Some(&mut v as *mut _ as *mut _),
+                    Some(&mut n),
                 );
             }
             v == 0
@@ -1100,7 +1339,10 @@ mod tests {
     #[test]
     fn three_wrong_pins_block_even_the_right_one() {
         let pin = Some(PinRecord::create("1234"));
-        let mut l = Limiter { failed: 0, until: None };
+        let mut l = Limiter {
+            failed: 0,
+            until: None,
+        };
         assert!(l.check(&pin, "0000").unwrap_err().contains("2 tries"));
         assert!(l.check(&pin, "0000").unwrap_err().contains("1 try"));
         assert!(l.check(&pin, "0000").unwrap_err().contains("Too many"));
@@ -1111,6 +1353,13 @@ mod tests {
 
     #[test]
     fn no_pin_never_matches() {
-        assert!(Limiter { failed: 0, until: None }.check(&None, "").is_err());
+        assert!(
+            Limiter {
+                failed: 0,
+                until: None
+            }
+            .check(&None, "")
+            .is_err()
+        );
     }
 }
